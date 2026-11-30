@@ -1,0 +1,64 @@
+<!--
+{
+  "page": "collection",
+  "title": "The Collection: Every Bottle | Otis Powell Fragrances",
+  "description": "Every bottle in Otis Powell's fragrance collection, filterable by occasion, season, scent family, brand, concentration and remaining volume.",
+  "ogDescription": "Every bottle in the collection, with filters for occasion, season and scent family.",
+  "jsonld": {"@type": "CollectionPage", "name": "The Collection | Otis Powell Fragrances", "description": "Every bottle in Otis Powell's fragrance collection with filters for occasion, season, scent family and concentration.", "mainEntity": {"@type": "ItemList", "name": "Otis Powell's fragrance collection", "numberOfItems": 20}}
+}
+-->
+    <header class="wrap page-head">
+      <h1>Collection</h1>
+      <p class="lead">Browse <span data-collection-count>20</span> bottles, compare notes and see remaining volume.</p>
+    </header>
+
+    <section class="wrap" aria-labelledby="filtersTitle">
+      <h2 class="sr-only" id="filtersTitle">Search and filter</h2>
+      <div class="toolbar">
+        <label class="search-field">
+          <span class="sr-only">Search by name, note, brand or inspiration</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="vaultSearchInput" autocomplete="off" spellcheck="false" placeholder="Search name, note or brand">
+        </label>
+        <label class="select-field">
+          <span class="sr-only">Sort</span>
+          <select id="vaultSortSelect">
+            <option value="rating">Highest rated</option>
+            <option value="name">Name A–Z</option>
+            <option value="brand">Brand A–Z</option>
+            <option value="volume">Most left (ml)</option>
+          </select>
+        </label>
+      </div>
+
+
+      <div class="catalog-layout">
+        <details class="catalog-filters" id="catalogFilters" open>
+          <summary>Filters</summary>
+      <div class="filters" id="vaultFilterSystem">
+        <label class="select-field stacked">Occasion<select data-group="occasion"></select></label>
+        <label class="select-field stacked">Season<select data-group="season"></select></label>
+        <label class="select-field stacked">Scent<select data-group="scentType"></select></label>
+        <details class="more-filters" id="vaultMoreFilters">
+          <summary>More filters <span id="moreFiltersActiveCount" class="count-badge" hidden>0 active</span></summary>
+          <label class="select-field stacked">Time of day<select data-group="timeOfDay"></select></label>
+          <label class="select-field stacked">Original or clone<select data-group="originType"></select></label>
+          <label class="select-field stacked">Brand<select data-group="brand"></select></label>
+          <label class="select-field stacked">Concentration<select data-group="concentration"></select></label>
+          <label class="select-field stacked">Wardrobe role<select data-group="wardrobeArchetype"></select></label>
+          <label class="select-field stacked">Longevity<select data-group="longevity"></select></label>
+          <label class="select-field stacked">Projection<select data-group="sillage"></select></label>
+        </details>
+      </div>
+        </details>
+        <div class="catalog-results">
+      <div class="result-bar">
+        <p class="result-count"><strong id="vaultFilteredCount">20</strong> of <span data-collection-count>20</span> bottles</p>
+        <div id="activeFilterChipsContainer" class="chip-row"></div>
+        <p id="vaultResultsAnnouncement" class="sr-only" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="bottle-grid" id="boutiqueProductGrid"></div>
+        </div>
+      </div>
+    </section>

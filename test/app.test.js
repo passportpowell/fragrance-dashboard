@@ -82,7 +82,7 @@ test('stale tabs refuse last-writer overwrite',async()=>{
 
  test('layering recommendations enforce the inclusive 90 score threshold',()=>{const {run}=environment();assert(run('collection.every(i=>getTopLayeringOptionsForFragrance(i).every(o=>o.score>=90))'));run('CURATED_SIGNATURE_DUOS.push({baseId:"user-dg-the-one-edp",companionId:"user-laya-edp",score:90})');assert(run('getTopLayeringOptionsForFragrance(collection.find(i=>i.id==="user-dg-the-one-edp"),10).some(o=>o.score===90)'));run('collection=Inventory.records([{id:"a",name:"A",brand:"Owner"},{id:"b",name:"B",brand:"Owner"}])');assert.equal(run('getTopLayeringOptionsForFragrance(collection[0]).length'),0);});
 
-test('all layering views enforce cutoff and ignore legacy free-text tips',()=>{const {run,sandbox}=environment();const nodes=Object.fromEntries(['layeringDuosContainer','modeCuratedDuosBtn','rankedCompanionsContainer','companionsCountBadge','modalLayeringPartner','modalInventoryDetails'].map(id=>[id,{}]));sandbox.document.getElementById=id=>nodes[id]||null;run('CURATED_SIGNATURE_DUOS.push({title:"Below threshold",baseId:collection[0].id,companionId:collection[1].id,score:89});renderLayeringDuos();updateInteractivePairings(collection[0].id)');assert(!nodes.layeringDuosContainer.innerHTML.includes('Below threshold'));assert(!nodes.rankedCompanionsContainer.innerHTML.includes('>89<'));assert(run('layeringAdvice(collection.find(i=>i.id==="user-pp-astray-fruit-1947")).includes("96/100")'));run('collection=Inventory.records([{id:"a",name:"A",brand:"Owner",layeringPartner:"Unsupported performance promise"},{id:"b",name:"B",brand:"Owner"}]);updateInteractivePairings("a")');assert(nodes.rankedCompanionsContainer.innerHTML.includes('No listed pairing meets'));assert(run('layeringAdvice(collection[0]).includes("on its own")'));});
+test('all layering views enforce cutoff and ignore legacy free-text tips',()=>{const {run,sandbox}=environment();const nodes=Object.fromEntries(['layeringDuosContainer','modeCuratedDuosBtn','rankedCompanionsContainer','companionsCountBadge','modalLayeringPartner','modalInventoryDetails'].map(id=>[id,{}]));sandbox.document.getElementById=id=>nodes[id]||null;run('CURATED_SIGNATURE_DUOS.push({title:"Below threshold",baseId:collection[0].id,companionId:collection[1].id,score:89});renderLayeringDuos();updateInteractivePairings(collection[0].id)');assert(!nodes.layeringDuosContainer.innerHTML.includes('Below threshold'));assert(!nodes.rankedCompanionsContainer.innerHTML.includes('>89<'));assert(run('layeringAdvice(collection.find(i=>i.id==="user-pp-astray-fruit-1947")).includes("96/100")'));run('collection=Inventory.records([{id:"a",name:"A",brand:"Owner",layeringPartner:"Unsupported performance promise"},{id:"b",name:"B",brand:"Owner"}]);updateInteractivePairings("a")');assert(nodes.rankedCompanionsContainer.innerHTML.includes('No reviewed pairing on the curated shortlist'));assert(run('layeringAdvice(collection[0]).includes("on its own")'));});
 test('seed does not convert aerosol grams to millilitres or assert maturation',()=>{const {run}=environment();assert.equal(seed.find(i=>i.id==='user-bbw-mahogany-woods').bottleSize,null);assert(seed.every(i=>i.macerationStatus==='Not recorded'&&i.maturationWeeks==null));});
 
 test('unreviewed tag matches and edited profiles cannot inherit curated recommendations',()=>{const {run}=environment();run('collection=Inventory.records([{id:"a",name:"A",brand:"Owner",mainAccords:[{name:"Woody",percentage:90}]},{id:"b",name:"B",brand:"Owner",mainAccords:[{name:"Woody",percentage:90}]}])');assert(run('calculatePairingSynergy(collection[0],collection[1]).score<90'));assert.equal(run('getTopLayeringOptionsForFragrance(collection[0]).length'),0);run('collection=Inventory.records(FRAGRANCE_DATABASE);collection.find(i=>i.id==="user-after-effect-fa-paris").notes.top=[{name:"Changed profile"}]');assert(run('getTopLayeringOptionsForFragrance(collection.find(i=>i.id==="user-after-effect-fa-paris")).length===0'));});
@@ -99,3 +99,19 @@ test('pluralization, accord bridge pills, and duo category filtering work accura
   assert.equal(run('matchesDuoFilter(collection.find(i=>i.id==="user-pp-navy-intense-0061"), collection.find(i=>i.id==="user-pp-intenso-water-1329"), "daytime")'), true);
 });
 
+test('known-empty bottles are not recommended but unknown volumes stay eligible', () => {
+  const {run}=environment();
+  run('collection=Inventory.records([{id:"empty",name:"Empty",brand:"Owner",bottleSize:50,remainingMl:0,seasons:{autumn:90}},{id:"unknown",name:"Unknown",brand:"Owner",seasons:{autumn:60}}])');
+  assert.equal(run('getInSeasonCandidates("autumn").map(c=>c.item.id).join()'),"unknown");
+});
+test('published curated pair counts match the eligible shortlist', () => {
+  const {run}=environment();
+  const count=run('eligibleCuratedPairs().length');
+  const read=file=>fs.readFileSync(require.resolve('../'+file),'utf8');
+  for (const page of ['index.html', 'layering.html']) {
+    const counts = [...read(page).matchAll(/data-curated-pair-count>(\d+)</g)].map(match => Number(match[1]));
+    assert(counts.length > 0, page + ' has no shortlist count');
+    assert(counts.every(n => n === count), page + ' must show the eligible shortlist count');
+  }
+  assert.match(read('README.md'),new RegExp(`${count} curated non-particle pairings`));
+});

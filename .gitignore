@@ -21,3 +21,5 @@ __pycache__/
 .agent-checkpoints/
 public/
 test-results/
+public-preview/
+assets/bottles/packshots/

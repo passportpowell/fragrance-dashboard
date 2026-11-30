@@ -1,0 +1,87 @@
+<!--
+{
+  "page": "home",
+  "title": "Otis Powell's Fragrance Collection: Bottles, Pairings & Today's Pick",
+  "description": "Otis Powell's personal fragrance collection: what each bottle smells like, how much is left, a seasonal pick for today, occasion picks and layering pairs.",
+  "ogDescription": "A personal fragrance collection with notes, remaining volume, a seasonal pick for today and layering pairs.",
+  "jsonld": {"@type": "CollectionPage", "name": "Otis Powell's Fragrance Collection", "description": "Personal fragrance collection with seasonal picks, occasion guides, layering pairs and wear notes.", "author": {"@type": "Person", "name": "Otis Powell", "url": "https://www.passportpowell.com/card"}}
+}
+-->
+    <header class="wrap dashboard-top" id="heroSection">
+      <h1>Fragrance wardrobe</h1>
+      <dl class="stat-row">
+        <div><dt>Bottles</dt><dd data-collection-count>20</dd></div>
+        <div><dt>In stock</dt><dd id="heroTotalVolume">1,034 ml</dd></div>
+        <div><dt>Layering pairs</dt><dd data-curated-pair-count>40</dd></div>
+      </dl>
+    </header>
+
+    <section class="wrap daily" id="today" aria-labelledby="todayTitle">
+      <div class="daily-layout" id="curatorSection">
+        <div class="pick">
+          <div class="pick-photo">
+            <img id="sotdImg" src="assets/bottles/cropped/after_effect_fa_paris.jpg" alt="After Effect" width="290" height="455" fetchpriority="high">
+          </div>
+          <div class="pick-body">
+            <h2 id="todayTitle">Today's pick</h2>
+            <h3 class="pick-title" id="sotdTitle">After Effect</h3>
+            <p class="eyebrow" id="sotdCloneMeta">French Avenue</p>
+            <p class="pick-description" id="sotdSubtitle"></p>
+            <p class="pick-reason" id="sotdReason" aria-live="polite"></p>
+            <div class="button-row">
+              <button id="sotdInspectBtn" type="button" class="btn btn-solid">View bottle</button>
+              <button id="sotdRefreshBtn" type="button" class="btn btn-quiet">Next pick</button>
+            </div>
+            <details class="pick-disclosure">
+              <summary>Notes, accords and sprays</summary>
+              <dl class="notes-list">
+                <div><dt>Top</dt><dd id="sotdTopNotes"></dd></div>
+                <div><dt>Heart</dt><dd id="sotdHeartNotes"></dd></div>
+                <div><dt>Base</dt><dd id="sotdBaseNotes"></dd></div>
+              </dl>
+              <div id="sotdAccordsPreview" class="accord-bars" aria-label="Main accords"></div>
+              <p class="pick-line" id="sotdBlueprint"></p>
+            </details>
+          </div>
+        </div>
+
+        <aside class="pick-controls" aria-labelledby="pickControlsTitle">
+          <h3 id="pickControlsTitle">Find your scent</h3>
+          <p class="section-note" id="sotdSectionDesc">Filter your wardrobe by season, occasion and time.</p>
+          <p class="control-label" id="pickSeasonLabel">Season</p>
+          <div class="segmented" id="sotdSeasonNav" role="group" aria-labelledby="pickSeasonLabel">
+              <button class="sotd-season-btn" data-season="spring" type="button">Spring <span class="count" id="sotdCountSpring"></span><span class="sr-only" id="sotdTagSpring"> (current season)</span></button>
+              <button class="sotd-season-btn" data-season="summer" type="button">Summer <span class="count" id="sotdCountSummer"></span><span class="sr-only" id="sotdTagSummer"> (current season)</span></button>
+              <button class="sotd-season-btn" data-season="autumn" type="button">Autumn <span class="count" id="sotdCountAutumn"></span><span class="sr-only" id="sotdTagAutumn"> (current season)</span></button>
+              <button class="sotd-season-btn" data-season="winter" type="button">Winter <span class="count" id="sotdCountWinter"></span><span class="sr-only" id="sotdTagWinter"> (current season)</span></button>
+          </div>
+          <a href="collection.html" class="pick-browse">Browse all bottles <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+        </aside>
+      </div>
+
+      <div class="alternatives">
+        <h2 class="sub-head" id="sotdOptionsTitle">Other options</h2>
+        <div class="thumb-rail" id="sotdOptionsRail"></div>
+      </div>
+
+      <details class="pick-disclosure daily-pairs">
+        <summary><span id="sotdLayeringTitle">Pairing suggestions</span></summary>
+        <div class="pair-grid" id="sotdLayeringGrid"></div>
+        <a href="layering.html" class="link-arrow">All layering pairs</a>
+      </details>
+    </section>
+
+    <section class="wrap occasion-shortcuts" aria-labelledby="occasionsTitle">
+      <div class="section-head">
+        <h2 id="occasionsTitle">Browse by occasion</h2>
+        <a href="occasions.html" class="link-arrow">All occasions</a>
+      </div>
+      <div class="occasion-links">
+          <a href="occasions.html#gym">Gym<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a href="occasions.html#running">Running<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a href="occasions.html#walking">Walking<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a href="occasions.html#work">Work<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a href="occasions.html#dates">Dates<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a href="occasions.html#wedding">Weddings<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+      </div>
+    </section>

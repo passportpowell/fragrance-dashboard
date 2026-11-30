@@ -6,7 +6,8 @@ const imageSource = item => Inventory.imageSource(item);
 const storage = { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) };
 const DEFAULT_FILTERS = { occasion:'all', scentType:'all', season:'all', timeOfDay:'all', originType:'all', brand:'all', concentration:'all', wardrobeArchetype:'all', longevity:'all', sillage:'all', search:'', sort:'rating' };
 let collection = [], vaultFilters = {...DEFAULT_FILTERS}, currentSotdFragranceId = null, sotdActiveSeason = null, sotdOccasion = "all", sotdTimeFilter = "auto";
-let editedId = null, activeDialog = null, returnFocus = null, recoveryData = null, pendingImport = null, pendingPhoto = null, photoRemoved = false, photoToken = 0, editorInitial = "", loadedRaw = null, recoveryRequired = false, recoveryExported = false;
+let editedId = null, activeDialog = null, returnFocus = null, recoveryData = null, pendingImport = null, pendingPhoto = null, photoRemoved = false, photoToken = 0, editorInitial = "", loadedRaw = null, recoveryRequired = false, recoveryExported = false, detailRevision = null;
+const DEFAULT_WEAR_ML = 0.3, PAIRING_NOTES_KEY = 'atelier_pairing_notes_v1';
 const inertBefore = new Map();
 const OCCASIONS = [['gym','Gym','Gym & Workouts'],['running','Running','Running'],['walking','Walking','Walking'],['work','Office / Work','Work / Office'],['dates','Dates','Dates & Evenings'],['wedding','Wedding','Weddings & Formal'],['parks','Parks','Parks'],['city','City Centre','City Centre'],['malls','Malls','Malls'],['evening','Clubbing / Evening','Evening outings'],['casual','Casual','Casual / Everyday']];
 const MIN_LAYERING_SCORE = 90;
@@ -472,9 +473,9 @@ function accordBridgeMarkup(base, companion) {
   const b = (companion.mainAccords || []).map(x => x.name);
   const shared = a.filter(name => b.some(other => other.toLowerCase() === name.toLowerCase()));
   const pills = shared.length
-    ? shared.slice(0, 3).map(name => `<span class="duo-accord-pill">Shared: ${h(name)}</span>`)
-    : [a[0], b[0]].filter(Boolean).map(name => `<span class="duo-accord-pill">${h(name)}</span>`);
-  return pills.length ? `<div class="duo-accord-bridges">${pills.join('')}</div>` : '';
+    ? [`Shared: ${shared.slice(0, 3).map(h).join(', ')}`]
+    : [a[0], b[0]].filter(Boolean).map(h);
+  return pills.length ? `<p class="pair-accords">${pills.join(' + ')}</p>` : '';
 }
 
 function matchesDuoFilter(base, comp, filter = currentDuoFilter) {
@@ -504,7 +505,8 @@ function matchesDuoFilter(base, comp, filter = currentDuoFilter) {
   return true;
 }
 
-function notify(message, error = false) {
+// `action` is an optional { label, run } pair rendered as a button, e.g. Undo.
+function notify(message, error = false, action = null) {
   const el = $('inventoryStatus');
   if (!el) return;
   if (!message) {
@@ -525,6 +527,18 @@ function notify(message, error = false) {
     el.hidden = true;
   });
   el.appendChild(span);
+  if (action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'status-action-btn';
+    button.textContent = action.label;
+    button.addEventListener('click', () => {
+      el.replaceChildren();
+      el.hidden = true;
+      action.run();
+    });
+    el.appendChild(button);
+  }
   el.appendChild(dismiss);
   el.classList.toggle('is-error', error);
   el.hidden = false;
@@ -580,6 +594,35 @@ async function commitCollection(next, message) {
   return navigator.locks ? navigator.locks.request(Inventory.KEY, save) : save();
 }
 
+// A detail-modal save is refused when the bottle changed after the modal opened (for example
+// in another tab). The modal re-renders with the latest values and keeps the user's draft.
+function detailChangedSinceOpen(id, draft = null) {
+  if (storage.getItem(Inventory.KEY) !== loadedRaw) loadCollection();
+  const latest = collection.find(i => i.id === id);
+  if (latest && JSON.stringify(latest) === detailRevision) return false;
+  refreshPage();
+  if (!latest) {
+    closeDialog(true);
+    notify('This bottle was removed in another tab. Nothing was saved.', true);
+    return true;
+  }
+  openDetailModal(id);
+  if (draft != null && $('detailRemaining')) {
+    $('detailRemaining').value = draft;
+    $('detailRemainingSlider').value = draft;
+    $('detailRemaining').focus();
+  }
+  const message = `Another tab changed ${latest.name} (now ${latest.remainingMl ?? 'unknown'} ml). Nothing was saved and your draft is kept; save again to replace the latest value.`;
+  // The page status sits behind the open modal, so show the conflict inside the dialog too.
+  const alert = document.createElement('p');
+  alert.className = 'detail-conflict';
+  alert.setAttribute('role', 'alert');
+  alert.textContent = message;
+  $('modalInventoryDetails')?.prepend(alert);
+  notify(message, true);
+  return true;
+}
+
 function initTheme() {
   $('themeToggleBtn')?.addEventListener('click', () =>
     applyTheme(document.documentElement?.dataset?.theme === 'dark' ? 'light' : 'dark')
@@ -592,7 +635,7 @@ function applyTheme(theme) {
   if (document.documentElement?.dataset) document.documentElement.dataset.theme = theme;
   else document.documentElement?.setAttribute?.('data-theme', theme);
   const meta = $('themeColorMeta');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B0D10' : '#F4F5F6');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#14182a' : '#f6f7fa');
   try {
     storage.setItem('atelier_theme', theme);
   } catch {}
@@ -693,29 +736,22 @@ function initDialogs() {
 }
 
 function bottleCard(item) {
-  const topAccords = (item.mainAccords || []).slice(0, 3).map(a =>
-    `<span class="card-accord-row"><span class="card-accord-name">${h(a.name)}</span><span class="card-accord-track"><span class="card-accord-fill" style="width:${Math.min(100, Math.max(12, a.percentage ?? 50))}%;background:${h(a.color || '#8C4A27')}"></span></span></span>`
-  ).join('');
-  const volText = item.remainingMl != null && item.bottleSize != null
-    ? `${item.remainingMl}/${item.bottleSize}ml`
-    : item.remainingMl != null
-      ? `${item.remainingMl}ml`
-      : (item.concentration || 'Vault Flacon');
-  const ratingBadge = item.rating != null ? `<span class="card-rating-pill">★ ${item.rating.toFixed(1)}</span>` : '';
-  return `<button type="button" class="boutique-product-card" data-detail="${h(item.id)}" aria-label="View details for ${h(item.name)}"><span class="boutique-card-topline"><span class="boutique-brand-name">${h(item.brand)}</span>${ratingBadge}</span><span class="boutique-pedestal-stage"><img class="boutique-bottle-img" src="${h(imageSource(item))}" alt="${h(item.name)}" width="375" height="500" loading="lazy"><span class="boutique-origin-tag">${item.cloneOf ? `Inspired by ${h(item.cloneOf.originalName)}` : 'Original Flacon'}</span></span><span class="boutique-card-info"><span class="boutique-fragrance-name">${h(item.name)}</span><span class="boutique-lineage-note">${h(item.crg || (item.cloneOf ? `Inspired by ${item.cloneOf.originalName}` : 'Personal collection'))}</span>${topAccords ? `<span class="card-accord-stack" aria-hidden="true">${topAccords}</span>` : ''}<span class="boutique-notes-summary">${h(item.notes.top.map(n => n.name).slice(0, 3).join(' · ') || 'Notes not recorded')}</span><span class="boutique-card-footer"><span class="boutique-concentration-badge">${h(item.concentration || 'Concentration unknown')} · ${h(volText)}</span><span class="card-inspect-cta">Dossier →</span></span></span></button>`;
+  const volume = item.remainingMl != null && item.bottleSize != null
+    ? `${item.remainingMl} of ${item.bottleSize} ml left`
+    : item.remainingMl != null ? `${item.remainingMl} ml left` : 'Volume not recorded';
+  const top = item.notes.top.map(n => n.name).slice(0, 3).join(', ');
+  const rating = item.rating != null ? `<span class="card-rating" aria-label="Rated ${item.rating.toFixed(1)} out of 5">${item.rating.toFixed(1)}</span>` : '';
+  return `<button type="button" class="bottle-card" data-detail="${h(item.id)}" aria-label="${h(item.name)}, ${h(item.brand)}"><span class="card-photo"><img src="${h(imageSource(item))}" alt="" width="290" height="455" loading="lazy"></span><span class="card-body"><span class="card-meta"><span>${h(item.brand)}</span>${rating}</span><span class="card-name">${h(item.name)}</span>${item.cloneOf ? `<span class="card-line">Inspired by ${h(item.cloneOf.originalName)}</span>` : ''}${top ? `<span class="card-line">${h(top)}</span>` : ''}<span class="card-foot">${h(item.concentration || 'Concentration unknown')} · ${h(volume)}</span></span></button>`;
 }
 
 function renderOccasions() {
   document.querySelectorAll('[data-occasion-grid]').forEach(grid => {
     const items = collection.filter(i => i.occasions.includes(grid.dataset.occasionGrid));
-    grid.innerHTML = items.map(bottleCard).join('') || '<p>No bottles tagged for this occasion. Edit a bottle to add tags.</p>';
+    grid.innerHTML = items.map(bottleCard).join('') || '<p class="empty-note">Nothing tagged for this yet. Edit a bottle to add the tag.</p>';
     const count = grid.parentElement.querySelector('[data-occasion-count]');
-    if (count) count.textContent = plural(items.length, 'tagged bottle');
+    if (count) count.textContent = plural(items.length, 'bottle');
   });
-  document.querySelectorAll('[data-occasion-preview]').forEach(rail => {
-    const items = collection.filter(i => i.occasions.includes(rail.dataset.occasionPreview)).slice(0, 3);
-    rail.innerHTML = items.map(i => `<button type="button" class="world-flacon-thumb-item" data-detail="${h(i.id)}" title="${h(i.name)}"><img class="world-flacon-thumb-img" src="${h(imageSource(i))}" alt="${h(i.name)}" width="100" height="130" loading="lazy"><span class="world-flacon-thumb-name">${h(i.name)}</span></button>`).join('') || '<p>No tagged bottles yet.</p>';
-  });
+
 }
 
 function filterChoices() {
@@ -738,9 +774,12 @@ function syncFilterControls() {
   const choices = filterChoices();
   for (const [key, values] of Object.entries(choices)) {
     if (vaultFilters[key] !== 'all' && !values.includes(vaultFilters[key])) vaultFilters[key] = 'all';
-    const row = document.querySelector(`.filter-pills-wrap[data-group="${key}"]`);
-    if (row) {
-      row.innerHTML = ['all', ...values].map(value => `<button type="button" class="filter-chip-btn ${vaultFilters[key] === value ? 'active' : ''}" aria-pressed="${vaultFilters[key] === value}" data-filter="${h(value)}">${h(value === 'all' ? 'All' : value)}</button>`).join('');
+    const select = document.querySelector(`select[data-group="${key}"]`);
+    if (select) {
+      select.innerHTML = ['all', ...values].map(value =>
+        `<option value="${h(value)}">${value === 'all' ? 'Any' : h(value)}</option>`
+      ).join('');
+      select.value = vaultFilters[key];
     }
   }
   const secondaryKeys = ['timeOfDay', 'originType', 'brand', 'concentration', 'wardrobeArchetype', 'longevity', 'sillage'];
@@ -752,6 +791,7 @@ function syncFilterControls() {
   }
   if ($('vaultSortSelect')) $('vaultSortSelect').value = vaultFilters.sort;
   if ($('vaultSearchInput')) $('vaultSearchInput').value = vaultFilters.search;
+
 }
 
 function readFilterUrl() {
@@ -816,17 +856,20 @@ function renderCollectionGrid() {
   const grid = $('boutiqueProductGrid');
   if (!grid) return;
   const items = filteredCollection();
-  grid.innerHTML = items.map(bottleCard).join('') || '<div class="empty-collection"><h2>No bottles match</h2><p>Clear filters or add a bottle to your collection.</p><button type="button" class="btn-luxury" data-clear-filters>Clear filters</button></div>';
+  grid.innerHTML = items.map(bottleCard).join('') || '<div class="empty-state"><h2>No bottles match</h2><p>Try fewer filters, or add the bottle you are looking for.</p><button type="button" class="btn btn-quiet" data-clear-filters>Clear filters</button></div>';
   if ($('vaultFilteredCount')) $('vaultFilteredCount').textContent = items.length;
+  const announcement = `Showing ${items.length} of ${plural(collection.length, 'bottle')}.`;
+  if ($('vaultResultsAnnouncement') && $('vaultResultsAnnouncement').textContent !== announcement) $('vaultResultsAnnouncement').textContent = announcement;
   const chips = $('activeFilterChipsContainer');
   if (chips) {
+    const chipFocusIndex = [...chips.children].indexOf(document.activeElement);
     chips.replaceChildren();
     for (const [key, value] of Object.entries(vaultFilters)) {
       if (!value || value === DEFAULT_FILTERS[key] || key === 'sort') continue;
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'active-filter-badge';
-      button.textContent = `${key === 'search' ? 'Search: ' : ''}${value} ×`;
+      button.className = 'chip chip-remove';
+      button.textContent = `${key === 'search' ? 'Search: ' : ''}${value}`;
       button.setAttribute('aria-label', `Remove ${key} filter ${value}`);
       button.addEventListener('click', () => {
         vaultFilters[key] = DEFAULT_FILTERS[key];
@@ -835,6 +878,8 @@ function renderCollectionGrid() {
       });
       chips.appendChild(button);
     }
+    // After removing a chip, move focus to its neighbour, or to search when none remain.
+    if (chipFocusIndex >= 0) (chips.children[Math.min(chipFocusIndex, chips.children.length - 1)] || $('vaultSearchInput'))?.focus();
   }
   updateFilterUrl();
 }
@@ -847,11 +892,12 @@ function resetAllFilters() {
 
 function initCollectionPage() {
   readFilterUrl();
+  if (window.matchMedia('(max-width: 48rem)').matches && $('catalogFilters')) $('catalogFilters').open = false;
   syncFilterControls();
-  $('vaultFilterSystem')?.addEventListener('click', e => {
-    const button = e.target.closest('[data-filter]');
-    if (!button) return;
-    vaultFilters[button.closest('[data-group]').dataset.group] = button.dataset.filter;
+  $('vaultFilterSystem')?.addEventListener('change', e => {
+    const select = e.target.closest('select[data-group]');
+    if (!select) return;
+    vaultFilters[select.dataset.group] = select.value;
     syncFilterControls();
     renderCollectionGrid();
   });
@@ -876,10 +922,10 @@ function initSotdControls() {
   if (!nav) return;
   if (!$('sotdOccasionSelect')) {
     const bar = document.createElement('div');
-    bar.className = 'sotd-filter-bar';
+    bar.className = 'pick-filters';
     const label = document.createElement('label');
-    label.className = 'sotd-filter-label';
-    label.textContent = 'Occasion ';
+    label.className = 'select-field stacked';
+    label.textContent = 'Occasion';
     const select = document.createElement('select');
     select.id = 'sotdOccasionSelect';
     select.setAttribute('aria-label', 'Scent suggestion occasion');
@@ -889,8 +935,8 @@ function initSotdControls() {
       initSotdRecommendation(false);
     });
     const timeLabel = document.createElement('label');
-    timeLabel.className = 'sotd-filter-label';
-    timeLabel.textContent = 'Time ';
+    timeLabel.className = 'select-field stacked';
+    timeLabel.textContent = 'Time';
     const time = document.createElement('select');
     time.id = 'sotdTimeSelect';
     time.setAttribute('aria-label', 'Scent suggestion time');
@@ -934,7 +980,8 @@ function getCalendarSeasonInfo(date = new Date()) {
 function getInSeasonCandidates(season) {
   const timeKey = sotdTimeFilter === 'auto' ? getCalendarSeasonInfo().timeKey : sotdTimeFilter;
   return collection
-    .filter(i => (i.seasons[season] || 0) >= 20 && (sotdOccasion === 'all' || i.occasions.includes(sotdOccasion)))
+    // Known-empty bottles are skipped; an unknown volume (null) stays eligible.
+    .filter(i => i.remainingMl !== 0 && (i.seasons[season] || 0) >= 20 && (sotdOccasion === 'all' || i.occasions.includes(sotdOccasion)))
     .map(item => ({ item, seasonScore: item.seasons[season] || 0, timeScore: item.timeOfDay[timeKey] || 0 }))
     .sort((a, b) => b.seasonScore - a.seasonScore || b.timeScore - a.timeScore || (b.item.rating ?? -1) - (a.item.rating ?? -1));
 }
@@ -992,8 +1039,20 @@ function getTopLayeringOptionsForFragrance(item, limit = 3) {
   return options.slice(0, limit);
 }
 
-function flacon(item, className = 'duplex-flacon') {
-  return `<button type="button" class="${className}" data-detail="${h(item.id)}"><img src="${h(imageSource(item))}" alt="${h(item.name)}" width="160" height="210" loading="lazy"><span>${h(item.name)}</span></button>`;
+// One pair layout for today's pick, the curated list and anywhere else a pair is shown.
+function pairCard(base, partner, title, score, rationale, sequence, extraClass = '') {
+  return `<article class="pair-card ${extraClass}"><div class="pair-photos">${flacon(base)}${flacon(partner)}</div><div class="pair-body"><div class="pair-head"><h3>${h(title)}</h3><span class="score" title="Editorial score out of 100, not wear-tested">${score}</span></div>${accordBridgeMarkup(base, partner)}<p>${h(rationale)}</p>${sequence ? `<p class="pair-sequence">${h(sequence)}</p>` : ''}</div></article>`;
+}
+
+function sotdReason({ item, seasonScore, timeScore }, rank, total, timeLabel) {
+  const position = rank === 0 ? `Ranked first of ${total}` : `Your pick (ranked ${rank + 1} of ${total})`;
+  const volume = item.remainingMl == null ? 'volume not recorded' : `${item.remainingMl} ml left`;
+  const rating = item.rating == null ? 'unrated' : `rated ${item.rating}/5`;
+  return `${position}: season ${seasonScore}/100, ${timeLabel.toLowerCase()} ${timeScore}/100, ${rating}, ${volume}.`;
+}
+
+function flacon(item, className = 'flacon') {
+  return `<button type="button" class="${className}" data-detail="${h(item.id)}"><img src="${h(imageSource(item))}" alt="" width="290" height="455" loading="lazy"><span>${h(item.name)}</span></button>`;
 }
 
 function initSotdRecommendation(reroll = false, targetId = null, season = null) {
@@ -1014,14 +1073,22 @@ function initSotdRecommendation(reroll = false, targetId = null, season = null) 
     }
   }
   const cap = sotdActiveSeason[0].toUpperCase() + sotdActiveSeason.slice(1);
-  set('sotdSeasonBadgeText', `${cap} suggestions · ${cal.timeLabel}`);
-  set('sotdSectionDesc', `${plural(candidates.length, 'bottle')} with a curated season score of at least 20/100. Season score takes priority, then time of day and personal rating. Uses calendar seasons, not live weather.`);
+  set('sotdSectionDesc', `${plural(candidates.length, 'bottle')} match. Ranked by season, then time of day and rating.`);
   const pool = reroll ? candidates.filter(c => c.item.id !== currentSotdFragranceId) : candidates;
   const item = candidates.find(c => c.item.id === targetId)?.item || (reroll && pool.length ? pool[Math.floor(Math.random() * pool.length)].item : candidates[0]?.item);
-  if ($('sotdOptionsRail')) {
-    $('sotdOptionsRail').innerHTML = candidates.map(c => `<button type="button" class="sotd-option-card ${c.item.id === item?.id ? 'active' : ''}" data-sotd="${h(c.item.id)}" aria-pressed="${c.item.id === item?.id}"><img class="sotd-option-thumb" src="${h(imageSource(c.item))}" alt="${h(c.item.name)}" width="100" height="130" loading="lazy"><span class="sotd-option-name">${h(c.item.name)}</span><span class="sotd-option-match">Season score ${c.seasonScore}/100</span></button>`).join('');
+  const rail = $('sotdOptionsRail');
+  if (rail) {
+    // Rebuilding the rail would drop keyboard focus; restore it to the same option afterwards.
+    const focusedId = rail.contains(document.activeElement) ? document.activeElement.dataset?.sotd : null;
+    rail.innerHTML = candidates.map(c => `<button type="button" class="thumb ${c.item.id === item?.id ? 'active' : ''}" data-sotd="${h(c.item.id)}" aria-pressed="${c.item.id === item?.id}"><img src="${h(imageSource(c.item))}" alt="" width="290" height="455" loading="lazy"><span class="thumb-name">${h(c.item.name)}</span><span class="thumb-meta">Season ${c.seasonScore}/100</span></button>`).join('');
+    if (focusedId) rail.querySelector(`[data-sotd="${CSS.escape(focusedId)}"]`)?.focus();
   }
   set('sotdOptionsTitle', `${cap} options (${candidates.length})`);
+  if ($('sotdInspectBtn')) $('sotdInspectBtn').disabled = !item;
+  if ($('sotdRefreshBtn')) $('sotdRefreshBtn').disabled = candidates.length < 2;
+  const rank = candidates.findIndex(c => c.item.id === item?.id);
+  const picked = candidates[rank];
+  set('sotdReason', picked ? sotdReason(picked, rank, candidates.length, cal.timeLabel) : '');
   if (!item) {
     currentSotdFragranceId = null;
     set('sotdTitle', 'No rated bottles for this season');
@@ -1029,7 +1096,7 @@ function initSotdRecommendation(reroll = false, targetId = null, season = null) 
       $('sotdImg').src = Inventory.FALLBACK;
       $('sotdImg').alt = 'Bottle placeholder';
     }
-    for (const id of ['sotdSubtitle', 'sotdCloneMeta', 'sotdTopNotes', 'sotdHeartNotes', 'sotdBaseNotes', 'sotdBlueprint', 'sotdQuickLayerText', 'sotdLayeringGrid', 'sotdPhotoSeasonTag', 'sotdAccordsPreview']) {
+    for (const id of ['sotdSubtitle', 'sotdCloneMeta', 'sotdTopNotes', 'sotdHeartNotes', 'sotdBaseNotes', 'sotdBlueprint', 'sotdLayeringGrid', 'sotdAccordsPreview']) {
       if ($(id)) $(id).replaceChildren();
     }
     return;
@@ -1040,37 +1107,35 @@ function initSotdRecommendation(reroll = false, targetId = null, season = null) 
     $('sotdImg').alt = item.name;
   }
   set('sotdTitle', item.name);
-  set('sotdSubtitle', item.description || 'Add your own scent description.');
+  const notes = [item.notes.top[0], item.notes.heart[0], item.notes.base[0]]
+    .filter(Boolean).map(note => note.name);
+  set('sotdSubtitle', [...new Set(notes)].join(' · '));
   set('sotdCloneMeta', item.cloneOf ? `Inspired by ${item.cloneOf.originalName} · provisional reference` : item.brand);
-  set('sotdPhotoSeasonTag', `Curated season score ${item.seasons[sotdActiveSeason]}/100`);
   for (const tier of ['top', 'heart', 'base']) {
     set(`sotd${tier[0].toUpperCase() + tier.slice(1)}Notes`, item.notes[tier].map(n => n.name).join(', ') || 'Not recorded');
   }
   if ($('sotdAccordsPreview')) {
     $('sotdAccordsPreview').innerHTML = (item.mainAccords || []).slice(0, 4).map(a =>
-      `<div class="sotd-accord-bar-item"><div class="sotd-accord-bar-label"><span>${h(a.name)}</span><span>${a.percentage ?? 0}%</span></div><div class="sotd-accord-bar-track"><div class="sotd-accord-bar-fill" style="width:${Math.min(100, a.percentage ?? 0)}%;background:${h(a.color || '#8C4A27')}"></div></div></div>`
+      `<div class="accord-bar"><span>${h(a.name)}</span><span class="accord-track"><span style="width:${Math.min(100, a.percentage ?? 0)}%;background:${h(a.color || '#55514c')}"></span></span><span class="accord-value">${a.percentage ?? 0}</span></div>`
     ).join('');
   }
   set('sotdBlueprint', `Personal spray suggestion: ${item.recommendedSprays || 'not recorded'}${item.sprayBlueprint.length ? ' · ' + item.sprayBlueprint.join(', ') : ''}. Use less in shared spaces.`);
   const options = getTopLayeringOptionsForFragrance(item);
-  set('sotdQuickLayerText', options.length ? `Idea to try: ${options[0].partner.name} (${options[0].score}/100 editorial score, untested). Start lightly.` : 'No listed pairing meets the 90/100 editorial threshold. You can wear this fragrance on its own; unlisted combinations are not necessarily unsuitable.');
-  set('sotdLayeringTitle', `Pairing suggestions for ${item.name}`);
+  set('sotdLayeringTitle', 'Pairing suggestions');
   if ($('sotdLayeringGrid')) {
-    $('sotdLayeringGrid').innerHTML = options.map(opt => `<article class="sotd-layering-card"><div class="sotd-layering-card-top"><span class="world-badge-code">${h(opt.synergyType)}</span><span class="sotd-layering-score-pill">${opt.score}/100 · editorial, untested</span></div><div class="sotd-layering-duplex">${flacon(item, 'sotd-layering-flacon')}${flacon(opt.partner, 'sotd-layering-flacon')}</div><div class="sotd-layering-body"><h3>${h(opt.partner.name)}</h3>${accordBridgeMarkup(item, opt.partner)}<p>${h(opt.rationale)}</p><p>${h(opt.sequence)}</p></div><a class="btn-text-link" href="layering.html?base=${encodeURIComponent(item.id)}">Compare pairings →</a></article>`).join('');
+    $('sotdLayeringGrid').innerHTML = options.map(opt => pairCard(item, opt.partner, opt.synergyType, opt.score, opt.rationale, opt.sequence)).join('') || '<p class="empty-note">No shortlisted pair for this bottle yet. It works fine on its own.</p>';
   }
 }
 
 function renderLayeringDuos() {
   if (!$('layeringDuosContainer')) return;
-  const allPairs = CURATED_SIGNATURE_DUOS
-    .map(d => ({ d, base: collection.find(i => i.id === d.baseId), comp: collection.find(i => i.id === d.companionId) }))
-    .filter(p => p.base && p.comp && !isParticleOrMolecular(p.base) && !isParticleOrMolecular(p.comp) && calculatePairingSynergy(p.base, p.comp).score >= MIN_LAYERING_SCORE);
+  const allPairs = eligibleCuratedPairs();
   const pairs = allPairs.filter(p => matchesDuoFilter(p.base, p.comp, currentDuoFilter));
   $('layeringDuosContainer').innerHTML = pairs.map(({ d, base, comp }) => {
     const score = calculatePairingSynergy(base, comp);
-    return `<article class="duo-editorial-card"><div class="duo-card-header"><span class="world-badge-code">Curated suggestion</span><span>${score.score}/100 · editorial, untested</span></div><h3 class="duo-card-title">${h(d.title)}</h3><div class="duo-bottles-duplex">${flacon(base)}<span aria-hidden="true">+</span>${flacon(comp)}</div>${accordBridgeMarkup(base, comp)}<p>${h(score.rationale)}</p><p class="duo-application-steps">${h(score.sequence)}</p></article>`;
-  }).join('') || '<p>No listed pairing meets the 90/100 editorial threshold for this filter. Unlisted combinations are not necessarily unsuitable.</p>';
-  if ($('modeCuratedDuosBtn')) $('modeCuratedDuosBtn').textContent = `Curated combinations (${allPairs.length})`;
+    return pairCard(base, comp, d.title, score.score, score.rationale, score.sequence, 'duo-editorial-card');
+  }).join('') || '<p class="empty-note">No shortlisted pair fits this filter. Unlisted combinations may still work.</p>';
+  if ($('modeCuratedDuosBtn')) $('modeCuratedDuosBtn').textContent = `Curated pairs (${allPairs.length})`;
 }
 
 function initInteractivePairingStudio() {
@@ -1099,8 +1164,59 @@ function updateInteractivePairings(id) {
     : [];
   if ($('companionsCountBadge')) $('companionsCountBadge').textContent = `${plural(options.length, 'suggestion')} at 90/100 or above`;
   if ($('rankedCompanionsContainer')) {
-    $('rankedCompanionsContainer').innerHTML = options.map(opt => `<article class="companion-rank-card">${flacon(opt.candidate, 'companion-bottle-button')}<div class="companion-rank-meta"><h3>${h(opt.synergyType)}</h3>${accordBridgeMarkup(base, opt.candidate)}<p>${h(opt.rationale)}</p><p>${h(opt.sequence)}</p></div><div class="companion-synergy-column"><span class="companion-synergy-score">${opt.score}</span><span>Editorial /100 · untested</span></div></article>`).join('') || '<p>No listed pairing meets the 90/100 editorial threshold. You can wear this fragrance on its own; unlisted combinations are not necessarily unsuitable.</p>';
+    $('rankedCompanionsContainer').innerHTML = options.map(opt => `<article class="companion-rank-card">${flacon(opt.candidate, 'flacon flacon-sm')}<div class="companion-body"><div class="pair-head"><h3>${h(opt.candidate.name)}</h3><span class="score companion-synergy-score" title="Editorial score out of 100, not wear-tested">${opt.score}</span></div><p class="companion-type">${h(opt.synergyType)}</p>${accordBridgeMarkup(base, opt.candidate)}<p>${h(opt.rationale)}</p><p class="pair-sequence">${h(opt.sequence)}</p></div></article>`).join('') || '<p class="empty-note">No reviewed pairing on the curated shortlist. You can log your own experiment below.</p>';
   }
+  renderPairingNotes(id);
+}
+
+// Personal pairing experiments live in their own browser key, separate from inventory state.
+function loadPairingNotes() {
+  try {
+    const notes = JSON.parse(storage.getItem(PAIRING_NOTES_KEY) || '[]');
+    return Array.isArray(notes) ? notes.filter(n => n && typeof n.baseId === 'string' && typeof n.partnerId === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function renderPairingNotes(baseId) {
+  const list = $('pairingNotesList'), partner = $('pairingNotePartner');
+  if (!list || !partner) return;
+  const selected = partner.value;
+  partner.replaceChildren(...collection.filter(i => i.id !== baseId).map(item => {
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = item.name;
+    return option;
+  }));
+  if (collection.some(i => i.id === selected && i.id !== baseId)) partner.value = selected;
+  const name = id => collection.find(i => i.id === id)?.name || 'Removed bottle';
+  const verdicts = { works: 'Works well', mixed: 'Mixed', avoid: 'Avoid' };
+  const notes = loadPairingNotes().filter(n => n.baseId === baseId || n.partnerId === baseId);
+  list.innerHTML = notes.map(n => `<li class="pairing-note-item pairing-note-${h(n.verdict)}"><div><strong>${h(name(n.baseId === baseId ? n.partnerId : n.baseId))}</strong> · <span>${h(verdicts[n.verdict] || 'Noted')}</span> · <time datetime="${h(n.date)}">${h(new Date(n.date).toLocaleDateString('en-GB'))}</time></div>${n.note ? `<p>${h(n.note)}</p>` : ''}<button type="button" class="text-btn" data-remove-pairing-note="${h(n.id)}">Remove</button></li>`).join('') || '<li class="pairing-note-empty">No experiments logged for this bottle yet.</li>';
+}
+
+function savePairingNote(event) {
+  event.preventDefault();
+  const baseId = $('baseFragranceSelect')?.value, partnerId = $('pairingNotePartner').value;
+  if (!baseId || !partnerId) return;
+  const verdict = ['works', 'mixed', 'avoid'].includes($('pairingNoteVerdict').value) ? $('pairingNoteVerdict').value : 'mixed';
+  const note = { id: `note-${Date.now().toString(36)}`, baseId, partnerId, verdict, note: $('pairingNoteText').value.trim().slice(0, 500), date: new Date().toISOString() };
+  try {
+    storage.setItem(PAIRING_NOTES_KEY, JSON.stringify([note, ...loadPairingNotes()].slice(0, 500)));
+  } catch {
+    notify('Experiment not saved: browser storage is full or blocked.', true);
+    return;
+  }
+  $('pairingNoteText').value = '';
+  renderPairingNotes(baseId);
+  notify('Pairing experiment saved in this browser.');
+}
+
+function eligibleCuratedPairs() {
+  return CURATED_SIGNATURE_DUOS
+    .map(d => ({ d, base: collection.find(i => i.id === d.baseId), comp: collection.find(i => i.id === d.companionId) }))
+    .filter(p => p.base && p.comp && !isParticleOrMolecular(p.base) && !isParticleOrMolecular(p.comp) && calculatePairingSynergy(p.base, p.comp).score >= MIN_LAYERING_SCORE);
 }
 
 function setLayeringMode(interactive) {
@@ -1117,20 +1233,15 @@ function setLayeringMode(interactive) {
   }
 }
 
-function performanceMeters(item) {
-  const duration = Number(item.longevity.match(/(\d+(?:\.\d+)?)\s*h/i)?.[1]);
-  const projection = /enormous|beast|heavy/i.test(item.sillage) ? 4 : /strong/i.test(item.sillage) ? 3 : /moderate/i.test(item.sillage) ? 2 : /intimate|soft/i.test(item.sillage) ? 1 : null;
-  return (Number.isFinite(duration) && duration > 0 ? '<label>Stated duration estimate (hours)<meter min="0" max="24" value="' + Math.min(duration, 24) + '" aria-label="Provisional duration estimate">' + duration + '</meter></label>' : '') +
-    (projection ? '<label>Curated projection tier (1–4)<meter min="0" max="4" value="' + projection + '" aria-label="Provisional projection tier">' + projection + '</meter></label>' : '');
-}
-
 function openDetailModal(id) {
   const item = collection.find(i => i.id === id);
   if (!item) return;
+  detailRevision = JSON.stringify(item);
   const set = (key, value) => { if ($(key)) $(key).textContent = value; };
   if ($('modalBottleImg')) {
     $('modalBottleImg').src = imageSource(item);
     $('modalBottleImg').alt = item.name;
+    if ($('modalPhotoCaption')) $('modalPhotoCaption').hidden = !imageSource(item).startsWith('assets/bottles/packshots/');
   }
   set('modalTitle', item.name);
   set('modalConcentration', `${item.concentration || 'Unknown concentration'} · ${item.bottleSize ?? '?'}ml`);
@@ -1146,14 +1257,67 @@ function openDetailModal(id) {
       ? `<div class="accord-row"><span>${h(a.name)}</span><span>Unrated</span></div>`
       : `<div class="accord-row"><span>${h(a.name)}</span><meter min="0" max="100" value="${a.percentage}" style="--accord-color:${a.color}" aria-label="${h(a.name)} estimated strength">${a.percentage}</meter><span>${a.percentage}/100</span></div>`
   ).join('') || '<p>Accords not recorded.</p>';
-  $('modalInventoryDetails').innerHTML = `<p class="profile-provenance">${h(item.provenance || 'Owner-entered profile; not independently verified.')}</p><h3>Accord profile</h3>${accordRows}${performanceMeters(item)}<dl class="inventory-facts"><dt>Personal rating</dt><dd>${item.rating ?? 'Unknown'}${item.rating != null ? ' / 5 (provisional)' : ''}</dd><dt>Remaining volume</dt><dd>${item.remainingMl ?? 'Unknown'}${item.remainingMl != null ? 'ml' : ''}</dd><dt>Performance estimate</dt><dd>${h(item.longevity || 'Unknown')} · ${h(item.sillage || 'Unknown')}</dd><dt>Wardrobe role</dt><dd>${h(item.wardrobeArchetype || 'Not recorded')}</dd><dt>Bottle format</dt><dd>${h(item.flaconFormat || item.bottleType || 'Not recorded')}</dd><dt>Recorded year</dt><dd>${item.batchYear ?? 'Unknown'}</dd><dt>Gender label</dt><dd>${h(item.gender || 'Not recorded')}</dd><dt>Purchase source</dt><dd>${h(item.purchaseSource || 'Not recorded')}</dd><dt>Resting observation</dt><dd>${h(item.macerationStatus || 'Not recorded')}</dd></dl><label>Remaining volume<meter min="0" max="${item.bottleSize ?? 1}" value="${item.remainingMl ?? 0}" aria-label="Remaining bottle volume">${item.remainingMl ?? 'Unknown'}</meter></label><label for="detailRemaining">Update remaining volume (ml)</label><input id="detailRemaining" type="number" min="0" max="${item.bottleSize ?? 0}" step="0.1" value="${item.remainingMl ?? ''}" ${item.bottleSize == null ? 'disabled' : ''}><label for="detailRemainingSlider">Adjust volume</label><input id="detailRemainingSlider" type="range" min="0" max="${item.bottleSize ?? 0}" step="0.1" value="${item.remainingMl ?? 0}" ${item.bottleSize == null ? 'disabled' : ''}><div class="inventory-actions"><button type="button" class="btn-luxury" data-save-volume="${h(id)}" ${item.bottleSize == null ? 'disabled' : ''}>Save volume</button><button type="button" class="btn-luxury btn-luxury-ghost" data-log-wear="${h(id)}" ${item.bottleSize == null || !(item.remainingMl > 0) ? 'disabled' : ''}>Log 1 wear (-0.3ml)</button><button type="button" class="btn-luxury" data-edit="${h(id)}">Edit bottle / photo</button><button type="button" class="btn-luxury" data-delete="${h(id)}">Remove bottle</button></div>`;
+  const volumeKnown = item.bottleSize != null;
+  const canLogWear = volumeKnown && item.remainingMl > 0;
+  const volume = item.remainingMl == null
+    ? 'Volume unknown'
+    : `${item.remainingMl}${volumeKnown ? ` of ${item.bottleSize}` : ''} ml left`;
+  $('modalInventoryDetails').innerHTML = `
+    <section aria-labelledby="detailVolumeTitle">
+      <h3 id="detailVolumeTitle">Bottle volume</h3>
+      <p>${volume}</p>
+      <div class="volume-fields">
+        <div>
+          <label for="detailRemaining">Remaining (ml)</label>
+          <input id="detailRemaining" type="number" min="0" max="${item.bottleSize ?? 0}" step="0.1" value="${item.remainingMl ?? ''}" ${volumeKnown ? '' : 'disabled'}>
+        </div>
+        <div>
+          <label for="detailWearMl">Estimated ml per wear</label>
+          <input id="detailWearMl" type="number" min="0.1" max="5" step="0.1" value="${DEFAULT_WEAR_ML}" aria-describedby="detailWearHint" ${canLogWear ? '' : 'disabled'}>
+        </div>
+      </div>
+      <label class="sr-only" for="detailRemainingSlider">Adjust remaining volume</label>
+      <input id="detailRemainingSlider" type="range" min="0" max="${item.bottleSize ?? 0}" step="0.1" value="${item.remainingMl ?? 0}" ${volumeKnown ? '' : 'disabled'}>
+      <p id="detailWearHint" class="field-hint">A wear deducts the stated estimate. You can undo it after saving.</p>
+      <div class="inventory-actions">
+        <button type="button" class="btn btn-solid" data-save-volume="${h(id)}" ${volumeKnown ? '' : 'disabled'}>Save volume</button>
+        <button type="button" class="btn btn-quiet" data-log-wear="${h(id)}" ${canLogWear ? '' : 'disabled'}>Log a wear</button>
+      </div>
+    </section>
+    <section aria-labelledby="detailAccordsTitle">
+      <h3 id="detailAccordsTitle">Accord profile</h3>
+      ${accordRows || '<p class="empty-note">No accords recorded.</p>'}
+    </section>
+    <section aria-labelledby="detailFactsTitle">
+      <h3 id="detailFactsTitle">Bottle details</h3>
+      <dl class="inventory-facts">
+        <dt>Personal rating</dt><dd>${item.rating == null ? 'Unknown' : `${item.rating} / 5`}</dd>
+        <dt>Longevity and projection</dt><dd>${h(item.longevity || 'Unknown')} · ${h(item.sillage || 'Unknown')}</dd>
+        <dt>Wardrobe role</dt><dd>${h(item.wardrobeArchetype || 'Not recorded')}</dd>
+        <dt>Bottle format</dt><dd>${h(item.flaconFormat || item.bottleType || 'Not recorded')}</dd>
+      </dl>
+      <details class="additional-details">
+        <summary>More about this bottle</summary>
+        <dl class="inventory-facts">
+          <dt>Recorded year</dt><dd>${item.batchYear ?? 'Unknown'}</dd>
+          <dt>Gender label</dt><dd>${h(item.gender || 'Not recorded')}</dd>
+          <dt>Purchase source</dt><dd>${h(item.purchaseSource || 'Not recorded')}</dd>
+          <dt>Resting observation</dt><dd>${h(item.macerationStatus || 'Not recorded')}</dd>
+        </dl>
+        <p class="profile-provenance">${h(item.provenance || 'Owner-entered profile.')}</p>
+      </details>
+      <div class="inventory-actions">
+        <button type="button" class="btn btn-quiet" data-edit="${h(id)}">Edit bottle or photo</button>
+        <button type="button" class="text-btn" data-delete="${h(id)}">Remove bottle</button>
+      </div>
+    </section>`;
   openDialog($('detailModal'));
 }
 
 function editorMarkup() {
   const input = (name, label, type = 'text', extra = '') => `<label for="edit-${name}">${label}<input id="edit-${name}" name="${name}" type="${type}" ${extra}></label>`;
   const area = (name, label) => `<label for="edit-${name}">${label}<textarea id="edit-${name}" name="${name}" rows="2" maxlength="3000"></textarea></label>`;
-  return `<p>Changes stay in this browser. Export JSON to back up or move your collection. Leave unknown fields blank.</p><div class="editor-grid">${input('name', 'Fragrance name', 'text', 'required maxlength="120"')}${input('brand', 'Brand / maker', 'text', 'required maxlength="120"')}${input('bottleType', 'Bottle type (spray, oil, roll-on)')}${input('flaconFormat', 'Bottle format / label')}${input('batchYear', 'Recorded year', 'number', 'min="1900" max="2100"')}${input('concentration', 'Concentration', 'text', 'list="concentration-options" maxlength="120"')}${input('bottleSize', 'Bottle size (ml)', 'number', 'min="1" max="5000" step="0.1"')}${input('remainingMl', 'Remaining volume (ml)', 'number', 'min="0" max="5000" step="0.1"')}${input('rating', 'Your rating (0–5)', 'number', 'min="0" max="5" step="0.1"')}${input('originalName', 'Inspired by (optional)', 'text', 'maxlength="120"')}${input('originalHouse', 'Inspiration house', 'text', 'maxlength="120"')}${input('purchaseSource', 'Purchase source')}${input('wardrobeArchetype', 'Wardrobe role')}${input('longevity', 'Your longevity observation')}${input('sillage', 'Your projection observation')}</div><datalist id="concentration-options">${['Extrait de Parfum', 'Eau de Parfum', 'Eau de Toilette', 'Perfume Oil', 'Body Spray', 'Daily Fragrance'].map(v => `<option value="${v}">`).join('')}</datalist>${area('description', 'Description')}${area('occasions', 'Occasions (comma separated)')}${area('top', 'Top notes (comma separated)')}${area('heart', 'Heart notes (comma separated)')}${area('base', 'Base notes (comma separated)')}${area('mainAccords', 'Accords, one per line: name | strength 0–100')}${area('sprayBlueprint', 'Your spray routine (comma separated)')}${input('recommendedSprays', 'Personal spray amount')}${area('macerationStatus', 'Resting / maturation observation')}<fieldset><legend>Personal season and time scores (0–100; blank means unrated)</legend><div class="editor-grid">${['spring', 'summer', 'autumn', 'winter', 'day', 'night'].map(k => input(k, k[0].toUpperCase() + k.slice(1), 'number', 'min="0" max="100"')).join('')}</div></fieldset><label for="edit-photo">Bottle photograph (JPEG, PNG, WebP; maximum 8 MB)<input id="edit-photo" type="file" accept="image/jpeg,image/png,image/webp"></label><img id="editPhotoPreview" class="editor-photo" src="${Inventory.FALLBACK}" alt="Bottle photo preview" width="150" height="200"><button type="button" id="removePhotoBtn">Use original photo / placeholder</button><p id="editorError" role="alert"></p><div class="inventory-actions"><button type="button" id="editorCancel" class="btn-luxury">Cancel</button><button type="submit" class="btn-luxury btn-luxury-primary">Save bottle</button></div>`;
+  return `<p>Changes stay in this browser. Export JSON to back up or move your collection. Leave unknown fields blank.</p><div class="editor-grid">${input('name', 'Fragrance name', 'text', 'required maxlength="120"')}${input('brand', 'Brand / maker', 'text', 'required maxlength="120"')}${input('bottleType', 'Bottle type (spray, oil, roll-on)')}${input('flaconFormat', 'Bottle format / label')}${input('batchYear', 'Recorded year', 'number', 'min="1900" max="2100"')}${input('concentration', 'Concentration', 'text', 'list="concentration-options" maxlength="120"')}${input('bottleSize', 'Bottle size (ml)', 'number', 'min="1" max="5000" step="0.1"')}${input('remainingMl', 'Remaining volume (ml)', 'number', 'min="0" max="5000" step="0.1"')}${input('rating', 'Your rating (0–5)', 'number', 'min="0" max="5" step="0.1"')}${input('originalName', 'Inspired by (optional)', 'text', 'maxlength="120"')}${input('originalHouse', 'Inspiration house', 'text', 'maxlength="120"')}${input('purchaseSource', 'Purchase source')}${input('wardrobeArchetype', 'Wardrobe role')}${input('longevity', 'Your longevity observation')}${input('sillage', 'Your projection observation')}</div><datalist id="concentration-options">${['Extrait de Parfum', 'Eau de Parfum', 'Eau de Toilette', 'Perfume Oil', 'Body Spray', 'Daily Fragrance'].map(v => `<option value="${v}">`).join('')}</datalist>${area('description', 'Description')}${area('occasions', 'Occasions (comma separated)')}${area('top', 'Top notes (comma separated)')}${area('heart', 'Heart notes (comma separated)')}${area('base', 'Base notes (comma separated)')}${area('mainAccords', 'Accords, one per line: name | strength 0–100')}${area('sprayBlueprint', 'Your spray routine (comma separated)')}${input('recommendedSprays', 'Personal spray amount')}${area('macerationStatus', 'Resting / maturation observation')}<fieldset><legend>Personal season and time scores (0–100; blank means unrated)</legend><div class="editor-grid">${['spring', 'summer', 'autumn', 'winter', 'day', 'night'].map(k => input(k, k[0].toUpperCase() + k.slice(1), 'number', 'min="0" max="100"')).join('')}</div></fieldset><label for="edit-photo">Bottle photograph (JPEG, PNG, WebP; maximum 8 MB)<input id="edit-photo" type="file" accept="image/jpeg,image/png,image/webp"></label><img id="editPhotoPreview" class="editor-photo" src="${Inventory.FALLBACK}" alt="Bottle photo preview" width="150" height="200"><button type="button" id="removePhotoBtn">Use original photo / placeholder</button><p id="editorError" role="alert"></p><div class="inventory-actions"><button type="button" id="editorCancel" class="btn btn-quiet">Cancel</button><button type="submit" class="btn btn-solid">Save bottle</button></div>`;
 }
 
 function openBottleEditor(id = null) {
@@ -1393,6 +1557,10 @@ function refreshPage() {
   document.querySelectorAll('[data-collection-count]').forEach(el => {
     el.textContent = collection.length;
   });
+  const pairCount = eligibleCuratedPairs().length;
+  document.querySelectorAll('[data-curated-pair-count]').forEach(el => {
+    el.textContent = pairCount;
+  });
   if ($('heroTotalVolume')) {
     const totalMl = Math.round(collection.reduce((sum, i) => sum + (Number.isFinite(i.remainingMl) ? i.remainingMl : 0), 0));
     $('heroTotalVolume').textContent = `${totalMl.toLocaleString('en-GB')} ml`;
@@ -1435,16 +1603,38 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const val = input.value;
+      if (detailChangedSinceOpen(volume.dataset.saveVolume, val)) return;
       const next = collection.map(i => i.id === volume.dataset.saveVolume ? { ...i, remainingMl: val === '' ? null : Number(val) } : i);
       if (await commitCollection(next, 'Remaining volume saved.')) closeDialog(true);
     }
     const wear = e.target.closest('[data-log-wear]');
     if (wear) {
+      const amount = $('detailWearMl');
+      if (amount && !amount.checkValidity()) {
+        amount.reportValidity();
+        return;
+      }
+      if (detailChangedSinceOpen(wear.dataset.logWear)) return;
       const item = collection.find(i => i.id === wear.dataset.logWear);
       if (item && item.remainingMl != null) {
-        const nextMl = Math.max(0, Math.round((item.remainingMl - 0.3) * 10) / 10);
+        const used = Number(amount?.value) || DEFAULT_WEAR_ML;
+        const previousMl = item.remainingMl;
+        const nextMl = Math.max(0, Math.round((previousMl - used) * 10) / 10);
         const next = collection.map(i => i.id === item.id ? { ...i, remainingMl: nextMl } : i);
-        if (await commitCollection(next, `Logged 1 wear (-0.3ml) for ${item.name}. Remaining: ${nextMl}ml.`)) closeDialog(true);
+        if (await commitCollection(next, `Logged 1 wear for ${item.name} (about ${used} ml). Remaining estimate: ${nextMl} ml.`)) {
+          closeDialog(true);
+          notify(`Logged 1 wear for ${item.name} (about ${used} ml). Remaining estimate: ${nextMl} ml.`, false, {
+            label: 'Undo',
+            run: () => {
+              const current = collection.find(i => i.id === item.id);
+              if (!current || current.remainingMl !== nextMl) {
+                notify(`${item.name} changed since that wear was logged, so it was not undone.`, true);
+                return;
+              }
+              commitCollection(collection.map(i => i.id === item.id ? { ...i, remainingMl: previousMl } : i), `Wear undone. ${item.name} is back to ${previousMl} ml.`);
+            }
+          });
+        }
       }
     }
     const duoBtn = e.target.closest('[data-duo-filter]');
@@ -1458,6 +1648,14 @@ document.addEventListener('DOMContentLoaded', () => {
       renderLayeringDuos();
     }
     if (e.target.closest('[data-clear-filters]')) resetAllFilters();
+    const removeNote = e.target.closest('[data-remove-pairing-note]');
+    if (removeNote) {
+      try {
+        storage.setItem(PAIRING_NOTES_KEY, JSON.stringify(loadPairingNotes().filter(n => n.id !== removeNote.dataset.removePairingNote)));
+      } catch {}
+      renderPairingNotes($('baseFragranceSelect')?.value);
+      $('pairingNoteText')?.focus();
+    }
     const season = e.target.closest('.sotd-season-btn');
     if (season) initSotdRecommendation(false, null, season.dataset.season);
     const scent = e.target.closest('[data-sotd]');
@@ -1474,6 +1672,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('modeCuratedDuosBtn')?.addEventListener('click', () => setLayeringMode(false));
   $('modeInteractiveStudioBtn')?.addEventListener('click', () => setLayeringMode(true));
   $('baseFragranceSelect')?.addEventListener('change', e => updateInteractivePairings(e.target.value));
+  $('pairingNoteForm')?.addEventListener('submit', savePairingNote);
   window.addEventListener('storage', event => {
     if (event.key !== Inventory.KEY) return;
     if (activeDialog?.id === 'addBottleModal') {
@@ -1482,7 +1681,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     loadCollection();
     refreshPage();
-    if (!recoveryRequired) notify('Collection refreshed from another tab.');
+    if (activeDialog?.id === 'detailModal') notify('Another tab changed the inventory. Saving will show you the latest value first.', true);
+    else if (!recoveryRequired) notify('Collection refreshed from another tab.');
   });
   if (document.body.dataset.page === 'collection') initCollectionPage();
   if (document.body.dataset.page === 'layering') setLayeringMode(collection.some(i => i.id === new URLSearchParams(location.search).get('base')));
@@ -1498,6 +1698,7 @@ if (typeof module !== 'undefined' && module.exports) {
     getTopLayeringOptionsForFragrance,
     layeringAdvice,
     getInSeasonCandidates,
+    eligibleCuratedPairs,
     filteredCollection,
     scentMatches,
     filterChoices,
