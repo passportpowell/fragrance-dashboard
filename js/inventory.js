@@ -22,7 +22,7 @@
   function image(value) {
     if (!value) return '';
     if (typeof value !== 'string' || value.length > MAX_PHOTO) fail('Photo is too large. Upload a smaller image.');
-    if (/^assets\/bottles\/(?:cropped\/[a-z0-9_-]+\.(?:jpg|jpeg|png|webp)|[a-z0-9_-]+\.svg)$/i.test(value)) return value;
+    if (/^assets\/bottles\/(?:(?:cropped|packshots)\/[a-z0-9_-]+\.(?:jpg|jpeg|png|webp)|[a-z0-9_-]+\.svg)$/i.test(value)) return value;
     if (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) return value;
     fail('Photos must be local bottle assets or JPEG, PNG or WebP data.');
   }

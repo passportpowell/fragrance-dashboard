@@ -1,6 +1,6 @@
 // Optional browser integration check; uses an existing Playwright install, no downloads.
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
-const root=path.resolve(__dirname,'..'),output=path.join(root,'public');
+const root=path.resolve(__dirname,'..'),output=path.join(root, process.argv.includes('--preview') ? 'public-preview' : 'public');
 const moduleArg=process.argv.indexOf('--playwright'),browserArg=process.argv.indexOf('--browser');
 const playwright=require(moduleArg>=0?process.argv[moduleArg+1]:'playwright');
 const config=JSON.parse(fs.readFileSync(path.join(root,'vercel.json'),'utf8'));
@@ -32,6 +32,22 @@ const server=http.createServer((req,res)=>{
     page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.accept();});
     await page.goto(url+'/collection.html',{waitUntil:'domcontentloaded'});
     assert.equal(await page.locator('#boutiqueProductGrid [data-detail]').count(),20);
+    const seasonFilter = page.locator('#vaultFilterSystem select[data-group="season"]');
+    await seasonFilter.focus();
+    await seasonFilter.selectOption('summer');
+    assert.match(page.url(), /[?&]season=summer/);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.group), 'season');
+    await page.getByRole('button', { name: 'Remove season filter summer' }).click();
+    assert.equal(await seasonFilter.inputValue(), 'all');
+    if (process.argv.includes('--preview')) {
+      const photos = await page.locator('#boutiqueProductGrid img').evaluateAll(images => images.map(image => image.getAttribute('src')));
+      assert.equal(new Set(photos).size, 20);
+      assert(photos.every(src => src.startsWith('assets/bottles/packshots/')));
+      for (const src of photos) assert(fs.existsSync(path.join(output, src)), src);
+      assert(!fs.existsSync(path.join(output, 'assets/bottles/cropped')));
+    }
+    checks.push('catalog filters preserve focus, clear correctly and use packshots in preview');
+
     await page.locator('#addFragranceBtn').click();
     await page.locator('#edit-name').fill('<img src=x onerror=alert(1)> QA');
     await page.locator('#edit-brand').fill('QA maker');
@@ -39,7 +55,7 @@ const server=http.createServer((req,res)=>{
     await page.locator('#edit-remainingMl').fill('40');
     await page.locator('#edit-occasions').fill('gym');
     await page.locator('#edit-autumn').fill('80');
-    await page.locator('#edit-photo').setInputFiles({name:'owner.jpg',mimeType:'image/jpeg',buffer:fs.readFileSync(path.join(output,'assets/bottles/cropped/after_effect_fa_paris.jpg'))});
+    await page.locator('#edit-photo').setInputFiles({name:'owner.jpg',mimeType:'image/jpeg',buffer:fs.readFileSync(path.join(root,'assets/bottles/cropped/after_effect_fa_paris.jpg'))});
     await page.locator('#editorError').filter({hasText:'Photo ready'}).waitFor();
     await page.locator('#addFragranceForm button[type=submit]').click();
     await page.locator('#addBottleModal').waitFor({state:'hidden'});
@@ -89,15 +105,54 @@ const server=http.createServer((req,res)=>{
     assert(await page.evaluate(()=>getInSeasonCandidates(sotdActiveSeason).every(c=>c.item.occasions.includes('Gym'))));
     checks.push('recommendation occasion/time controls');
     await page.goto(url+'/layering.html',{waitUntil:'domcontentloaded'});
-    assert.equal(await page.locator('.duo-editorial-card').count(),30);
-    assert(await page.locator('#layeringDuosContainer').innerText().then(text=>text.includes('Caution:')&&text.includes('editorial, untested')));
+    const eligible=await page.evaluate(()=>eligibleCuratedPairs().length);
+    assert.equal(await page.locator('.duo-editorial-card').count(),eligible);
+    assert.match(await page.locator('#layeringDuosContainer').innerText(), /Caution:/);
+    assert.match(await page.locator('.page-head .lead').innerText(), /editorial estimates.*wear-tested/);
     await page.locator('#modeInteractiveStudioBtn').click();
     await page.locator('#baseFragranceSelect').selectOption('user-pp-navy-intense-0061');
     assert.equal(await page.locator('.companion-rank-card').count(),4);
     await page.locator('#baseFragranceSelect').selectOption('user-after-effect-fa-paris');
     assert.equal(await page.locator('.companion-rank-card').count(),6);
     assert(await page.locator('.companion-synergy-score').allTextContents().then(values=>values.every(value=>Number(value)>=90)));
-    checks.push('thirty reviewed non-particle pairs, explicit cautions, minimum90 and ranked companions');
+    await page.locator('#pairingNotePartner').selectOption({index:0});await page.locator('#pairingNoteText').fill('Two sprays each, office');await page.locator('#pairingNoteForm button[type=submit]').click();
+    await page.locator('#pairingNotesList .pairing-note-item').filter({hasText:'Two sprays each'}).waitFor();
+    checks.push(eligible+' reviewed non-particle pairs, explicit cautions, minimum90, ranked companions and personal experiments');
+    // Stale detail edits: a second tab's newer volume must not be overwritten by an older draft.
+    await page.goto(url+'/collection.html',{waitUntil:'domcontentloaded'});
+    const bottle=await page.evaluate(()=>collection.find(i=>i.bottleSize>5).id);
+    const other=await context.newPage();await other.goto(url+'/collection.html',{waitUntil:'domcontentloaded'});
+    await page.locator('[data-detail="'+bottle+'"]').first().click();await page.locator('#detailRemaining').fill('2');
+    await other.locator('[data-detail="'+bottle+'"]').first().click();await other.locator('#detailRemaining').fill('4');await other.locator('[data-save-volume="'+bottle+'"]').click();await other.locator('#detailModal').waitFor({state:'hidden'});
+    await page.locator('[data-save-volume="'+bottle+'"]').click();await page.locator('#detailModal .detail-conflict').waitFor();
+    assert.equal(await page.evaluate(id=>collection.find(i=>i.id===id).remainingMl,bottle),4);
+    assert.equal(await page.locator('#detailRemaining').inputValue(),'2');
+    await page.locator('[data-save-volume="'+bottle+'"]').click();await page.locator('#detailModal').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(id=>JSON.parse(localStorage.getItem(Inventory.KEY)).overrides[id].remainingMl,bottle),2);
+    await other.close();
+    checks.push('stale volume save refused, latest shown, draft kept, explicit resave allowed');
+    await page.locator('[data-detail="'+bottle+'"]').first().click();await page.locator('#detailWearMl').fill('0.5');await page.locator('[data-log-wear="'+bottle+'"]').click();
+    await page.locator('#inventoryStatus .status-action-btn').click();
+    await page.locator('#inventoryStatus').filter({hasText:'Wear undone'}).waitFor();
+    assert.equal(await page.evaluate(id=>collection.find(i=>i.id===id).remainingMl,bottle),2);
+    checks.push('adjustable wear estimate with undo');
+    await page.goto(url+'/index.html',{waitUntil:'domcontentloaded'});
+    const top=await page.evaluate(()=>currentSotdFragranceId);
+    await page.evaluate(id=>commitCollection(collection.map(i=>i.id===id?{...i,bottleSize:i.bottleSize??50,remainingMl:0}:i),'Emptied for test'),top);
+    await page.reload({waitUntil:'domcontentloaded'});
+    assert.notEqual(await page.evaluate(()=>currentSotdFragranceId),top);
+    assert(await page.locator('#sotdReason').innerText().then(t=>/season \d+\/100/.test(t)));
+    const option=page.locator('#sotdOptionsRail [data-sotd]').nth(1);const optionId=await option.getAttribute('data-sotd');await option.focus();await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.sotd),optionId);
+    await page.evaluate(()=>{collection=[];refreshPage();});
+    assert(await page.locator('#sotdInspectBtn').isDisabled());assert(await page.locator('#sotdRefreshBtn').isDisabled());
+    checks.push('empty bottles skipped, ranking explained, option focus kept, unavailable actions disabled');
+    await page.evaluate(()=>localStorage.removeItem(Inventory.KEY));
+    for(const width of [320,375,390]){
+      const mobile=await browser.newContext({viewport:{width,height:800},isMobile:true,hasTouch:true});await mobile.route('https://fonts.googleapis.com/**',r=>r.abort());await mobile.route('https://fonts.gstatic.com/**',r=>r.abort());const m=await mobile.newPage();
+      for(const theme of ['light','dark']){await m.addInitScript(t=>localStorage.setItem('atelier_theme',t),theme);for(const file of ['index.html','collection.html','occasions.html','layering.html','guide.html']){await m.goto(url+'/'+file,{waitUntil:'domcontentloaded'});assert.equal(await m.evaluate(()=>innerWidth),width,file+' '+width+' '+theme+' layout viewport expanded');assert(await m.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),file+' '+width+' '+theme+' overflow');}}
+      await mobile.close();checks.push('touch emulation '+width+'px no overflow, both themes, all pages');
+    }
     for(const size of [{width:1440,height:1000},{width:375,height:812}]){
       await page.setViewportSize(size);
       for(const theme of ['light','dark']){

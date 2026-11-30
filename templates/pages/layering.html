@@ -1,0 +1,63 @@
+<!--
+{
+  "page": "layering",
+  "title": "Layering Pairs: Two-Bottle Combinations | Otis Powell",
+  "description": "Two-bottle layering pairs from Otis Powell's collection, rated 90/100 or above, with why they work, spray order and cautions.",
+  "ogDescription": "Shortlisted two-bottle layering pairs with the reasoning, spray order and cautions. Scores are editorial, not wear-tested.",
+  "jsonld": {"@type": "CollectionPage", "name": "Layering Pairs | Otis Powell Fragrances", "description": "Explore 40 curated fragrance layering combinations rated 90/100 or above and find shortlisted partners from the collection."}
+}
+-->
+    <header class="wrap page-head">
+      <h1>Layering</h1>
+      <p class="lead">Explore <span data-curated-pair-count>40</span> shortlisted pairs or choose a bottle to see its partners. Scores are editorial estimates based on scent profiles. The pairs haven?t been wear-tested. Start with a light spray.</p>
+    </header>
+
+    <section class="wrap" aria-label="Layering">
+      <div class="segmented segmented-lg layering-tabs" role="group" aria-label="View">
+        <button id="modeCuratedDuosBtn" type="button" class="active" aria-pressed="true">Curated pairs</button>
+        <button id="modeInteractiveStudioBtn" type="button" aria-pressed="false">Find a partner</button>
+      </div>
+
+      <div id="curatedDuosView">
+        <div class="chip-row filter-chips" id="layeringCategoryBar" role="group" aria-label="Filter pairs">
+          <button type="button" class="chip active" data-duo-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="chip" data-duo-filter="daytime" aria-pressed="false">Daytime</button>
+          <button type="button" class="chip" data-duo-filter="evening" aria-pressed="false">Evening</button>
+          <button type="button" class="chip" data-duo-filter="office" aria-pressed="false">Work</button>
+          <button type="button" class="chip" data-duo-filter="cold" aria-pressed="false">Autumn and winter</button>
+          <button type="button" class="chip" data-duo-filter="warm" aria-pressed="false">Spring and summer</button>
+        </div>
+        <div class="pair-grid" id="layeringDuosContainer"></div>
+      </div>
+
+      <div id="interactiveStudioView" hidden>
+        <div class="studio">
+          <div class="studio-base">
+            <label class="select-field stacked" for="baseFragranceSelect">
+              <span>Base bottle</span>
+              <select id="baseFragranceSelect"></select>
+            </label>
+            <div id="baseFlaconPreview" class="studio-preview"></div>
+          </div>
+          <div class="studio-results">
+            <div class="block-head">
+              <h2>Shortlisted partners</h2>
+              <p id="companionsCountBadge">Partners</p>
+            </div>
+            <div class="companion-list" id="rankedCompanionsContainer"></div>
+
+            <section class="experiments" aria-labelledby="pairingNotesTitle">
+              <h2 id="pairingNotesTitle">Your experiments</h2>
+              <p class="section-note">Log a pairing here, including with bottles you add yourself. Experiments stay in this browser.</p>
+              <form id="pairingNoteForm" class="pairing-note-form">
+                <label for="pairingNotePartner">Worn with<select id="pairingNotePartner" required></select></label>
+                <label for="pairingNoteVerdict">Result<select id="pairingNoteVerdict"><option value="works">Works well</option><option value="mixed">Mixed</option><option value="avoid">Avoid</option></select></label>
+                <label for="pairingNoteText" class="pairing-note-text">Notes: order, sprays, setting<textarea id="pairingNoteText" rows="2" maxlength="500"></textarea></label>
+                <button type="submit" class="btn btn-solid">Save experiment</button>
+              </form>
+              <ul id="pairingNotesList" class="pairing-notes-list"></ul>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
