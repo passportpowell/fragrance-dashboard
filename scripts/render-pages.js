@@ -6,7 +6,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const templates = path.join(root, 'templates');
 const SITE = 'https://fragrance-dashboard.vercel.app/';
-const NAV = [['index.html', 'Today'], ['collection.html', 'Collection'], ['occasions.html', 'Occasions'], ['layering.html', 'Layering'], ['guide.html', 'Guide']];
+const NAV = [['index.html', 'Shelf'], ['collection.html', 'Collection'], ['occasions.html', 'Occasions'], ['layering.html', 'Layering'], ['guide.html', 'Guide']];
 const layout = fs.readFileSync(path.join(templates, 'layout.html'), 'utf8');
 const attr = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 

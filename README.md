@@ -4,14 +4,14 @@ A five-page personal fragrance dashboard and local browser inventory manager bui
 
 ## Features & Architecture
 
-- **Today** opens on the daily recommendation with season, occasion and time controls beside the featured bottle.
+- **Shelf** opens on the full collection with bottle photos, stock and notes. Drag, swipe or use the arrows to browse. Pin one bottle to compare with another, or open Today’s Pick for the seasonal shortlist.
 - **Collection** has a filter rail, searchable bottle photos, ratings and remaining volume. Open a bottle for its notes, accord profile and volume controls.
 - **Occasions** groups bottles across 11 wear contexts with jump links.
 - **Layering** has 40 curated non-particle pairings rated 90/100 or above. The display count follows the eligible shortlist. You can filter reviewed pairs, choose a base bottle and log your own experiments.
 - **Guide** covers application, testing a new bottle, concentration labels, storage and layering.
 - **Markup** lives in [page templates](templates/pages/) and a [shared layout](templates/layout.html). The build generates the five root pages with [render-pages.js](scripts/render-pages.js).
 - **Catalog and inventory** use the seed data in [data.js](js/data.js) and versioned browser storage in [inventory.js](js/inventory.js). [app.js](js/app.js) handles rendering, edits, photo uploads and backup.
-- **Appearance** uses Rethink Sans, blue-tinted photo stages and paired light and dark palettes in [styles.css](css/styles.css).
+- **Appearance** uses Hedvig Letters Serif, DM Sans, an image-led shelf and paired light and dark palettes in [styles.css](css/styles.css).
 
 ## Run and Verify
 

@@ -101,6 +101,30 @@ const server=http.createServer((req,res)=>{
     await page.keyboard.press('Escape');await second.close();
     checks.push('stale-tab edit refused without overwriting other tab');
     await page.goto(url+'/index.html',{waitUntil:'domcontentloaded'});
+    const firstBottle = await page.locator('#sotdTitle').innerText();
+    assert.equal(await page.locator('#sotdOptionsRail [data-sotd]').count(), await page.evaluate(() => collection.length));
+    await page.locator('#shelfCompareBtn').click();
+    await page.locator('#sotdRefreshBtn').click();
+    assert.notEqual(await page.locator('#sotdTitle').innerText(), firstBottle);
+    assert.match(await page.locator('#shelfComparison').innerText(), new RegExp(firstBottle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert(await page.locator('#shelfPinnedImg').isVisible());
+    assert.equal(await page.locator('#shelfPosition').innerText(), `2 / ${await page.evaluate(() => collection.length)}`);
+    await page.locator('#shelfCompareBtn').click();
+    assert(await page.locator('#shelfComparison').isHidden());
+    const activeShelfChoice = page.locator('#sotdOptionsRail [aria-pressed="true"]');
+    await activeShelfChoice.focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await activeShelfChoice.getAttribute('data-sotd'), await page.evaluate(() => document.activeElement.dataset.sotd));
+    const beforeDrag = await page.locator('#shelfPosition').innerText();
+    const panel = await page.locator('#shelfArtwork').boundingBox();
+    await page.mouse.move(panel.x + panel.width * .7, panel.y + panel.height * .5);
+    await page.mouse.down();
+    await page.mouse.move(panel.x + panel.width * .35, panel.y + panel.height * .5, { steps: 3 });
+    assert.match(await page.locator('#sotdImg').evaluate(image => image.style.transform), /translateX\(-/);
+    await page.mouse.up();
+    assert.notEqual(await page.locator('#shelfPosition').innerText(), beforeDrag);
+    checks.push('shelf supports button, keyboard and swipe selection with side-by-side comparison');
+    await page.locator('#shelfTodayBtn').click();
     await page.locator('#sotdOccasionSelect').selectOption('Gym');await page.locator('#sotdTimeSelect').selectOption('night');
     assert(await page.evaluate(()=>getInSeasonCandidates(sotdActiveSeason).every(c=>c.item.occasions.includes('Gym'))));
     checks.push('recommendation occasion/time controls');
@@ -137,13 +161,27 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.evaluate(id=>collection.find(i=>i.id===id).remainingMl,bottle),2);
     checks.push('adjustable wear estimate with undo');
     await page.goto(url+'/index.html',{waitUntil:'domcontentloaded'});
+    await page.locator('#shelfTodayBtn').click();
     const top=await page.evaluate(()=>currentSotdFragranceId);
     await page.evaluate(id=>commitCollection(collection.map(i=>i.id===id?{...i,bottleSize:i.bottleSize??50,remainingMl:0}:i),'Emptied for test'),top);
     await page.reload({waitUntil:'domcontentloaded'});
+    await page.locator('#shelfTodayBtn').click();
     assert.notEqual(await page.evaluate(()=>currentSotdFragranceId),top);
     assert(await page.locator('#sotdReason').innerText().then(t=>/season \d+\/100/.test(t)));
     const option=page.locator('#sotdOptionsRail [data-sotd]').nth(1);const optionId=await option.getAttribute('data-sotd');await option.focus();await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.sotd),optionId);
+    await page.waitForFunction(() => document.getElementById('sotdImg').getAnimations().some(
+      animation => animation.effect.getTiming().duration === 360
+    ));
+    assert.equal(await page.locator('#sotdOptionsRail [data-sotd][aria-pressed="true"]').getAttribute('data-sotd'), optionId);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.locator('#sotdOptionsRail [data-sotd]').first().click();
+    assert.equal(await page.locator('#sotdImg').evaluate(async image => {
+      await image.decode();
+      return image.getAnimations().length;
+    }), 0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    checks.push('selection reveals the new bottle, with a still image under reduced motion');
     await page.evaluate(()=>{collection=[];refreshPage();});
     assert(await page.locator('#sotdInspectBtn').isDisabled());assert(await page.locator('#sotdRefreshBtn').isDisabled());
     checks.push('empty bottles skipped, ranking explained, option focus kept, unavailable actions disabled');

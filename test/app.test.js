@@ -109,7 +109,7 @@ test('published curated pair counts match the eligible shortlist', () => {
   const count=run('eligibleCuratedPairs().length');
   const read=file=>fs.readFileSync(require.resolve('../'+file),'utf8');
   for (const page of ['index.html', 'layering.html']) {
-    const counts = [...read(page).matchAll(/data-curated-pair-count>(\d+)</g)].map(match => Number(match[1]));
+    const counts = [...read('templates/pages/' + page).matchAll(/data-curated-pair-count>(\d+)</g)].map(match => Number(match[1]));
     assert(counts.length > 0, page + ' has no shortlist count');
     assert(counts.every(n => n === count), page + ' must show the eligible shortlist count');
   }

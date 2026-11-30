@@ -5,6 +5,7 @@ const h = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;',
 const imageSource = item => Inventory.imageSource(item);
 const storage = { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) };
 const DEFAULT_FILTERS = { occasion:'all', scentType:'all', season:'all', timeOfDay:'all', originType:'all', brand:'all', concentration:'all', wardrobeArchetype:'all', longevity:'all', sillage:'all', search:'', sort:'rating' };
+let shelfMode = "all", shelfPinnedId = null;
 let collection = [], vaultFilters = {...DEFAULT_FILTERS}, currentSotdFragranceId = null, sotdActiveSeason = null, sotdOccasion = "all", sotdTimeFilter = "auto";
 let editedId = null, activeDialog = null, returnFocus = null, recoveryData = null, pendingImport = null, pendingPhoto = null, photoRemoved = false, photoToken = 0, editorInitial = "", loadedRaw = null, recoveryRequired = false, recoveryExported = false, detailRevision = null;
 const DEFAULT_WEAR_ML = 0.3, PAIRING_NOTES_KEY = 'atelier_pairing_notes_v1';
@@ -635,7 +636,7 @@ function applyTheme(theme) {
   if (document.documentElement?.dataset) document.documentElement.dataset.theme = theme;
   else document.documentElement?.setAttribute?.('data-theme', theme);
   const meta = $('themeColorMeta');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#14182a' : '#f6f7fa');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#202220' : '#f5f4f0');
   try {
     storage.setItem('atelier_theme', theme);
   } catch {}
@@ -921,7 +922,7 @@ function initSotdControls() {
   const nav = $('sotdSeasonNav');
   if (!nav) return;
   if (!$('sotdOccasionSelect')) {
-    const bar = document.createElement('div');
+    const bar = $('sotdFilterFields') ?? document.createElement('div');
     bar.className = 'pick-filters';
     const label = document.createElement('label');
     label.className = 'select-field stacked';
@@ -932,7 +933,7 @@ function initSotdControls() {
     label.appendChild(select);
     select.addEventListener('change', () => {
       sotdOccasion = select.value;
-      initSotdRecommendation(false);
+      initSotdRecommendation();
     });
     const timeLabel = document.createElement('label');
     timeLabel.className = 'select-field stacked';
@@ -949,11 +950,11 @@ function initSotdControls() {
     timeLabel.appendChild(time);
     time.addEventListener('change', () => {
       sotdTimeFilter = time.value;
-      initSotdRecommendation(false);
+      initSotdRecommendation();
     });
     bar.appendChild(label);
     bar.appendChild(timeLabel);
-    nav.after(bar);
+    if (!bar.isConnected) nav.after(bar);
   }
   const select = $('sotdOccasionSelect'), values = filterChoices().occasion;
   if (sotdOccasion !== 'all' && !values.includes(sotdOccasion)) sotdOccasion = 'all';
@@ -1055,14 +1056,189 @@ function flacon(item, className = 'flacon') {
   return `<button type="button" class="${className}" data-detail="${h(item.id)}"><img src="${h(imageSource(item))}" alt="" width="290" height="455" loading="lazy"><span>${h(item.name)}</span></button>`;
 }
 
-function initSotdRecommendation(reroll = false, targetId = null, season = null) {
+function updateSotdArtwork(item, direction) {
+  const image = $('sotdImg');
+  if (!image) return;
+  const source = item ? imageSource(item) : Inventory.FALLBACK;
+  image.alt = item?.name || '';
+  if (image.getAttribute('src') === source) return;
+  image.src = source;
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  image.getAnimations().forEach(animation => animation.cancel());
+  if (reducedMotion.matches) return;
+  image.decode().then(() => {
+    if (reducedMotion.matches || image.getAttribute('src') !== source) return;
+    image.animate(
+      [{ opacity: 0, transform: `translateX(${direction < 0 ? -26 : 26}px)` }, { opacity: 1, transform: 'translateX(0)' }],
+      { duration: 360, easing: 'cubic-bezier(.2,.72,.25,1)' }
+    );
+  }).catch(() => {
+    // The shared image error handler supplies a fallback if the packshot fails.
+  });
+}
+
+function shelfVolume(item) {
+  if (item.remainingMl == null) return 'Unknown';
+  return item.bottleSize ? `${item.remainingMl} / ${item.bottleSize} ml` : `${item.remainingMl} ml`;
+}
+
+function renderShelfComparison(item) {
+  const button = $('shelfCompareBtn');
+  if (!button) return;
+
+  const pinned = collection.find(bottle => bottle.id === shelfPinnedId);
+  const comparing = Boolean(pinned && item && item.id !== pinned.id);
+  if (!pinned) shelfPinnedId = null;
+  button.setAttribute('aria-pressed', String(Boolean(pinned)));
+  button.textContent = pinned ? 'Clear comparison' : 'Pin to compare';
+  button.disabled = !pinned && !item;
+
+  $('shelfArtwork').classList.toggle('is-comparing', comparing);
+  $('shelfNotes').hidden = !item || comparing;
+  $('shelfFacts').hidden = !item;
+  const pinnedImage = $('shelfPinnedImg');
+  const panel = $('shelfComparison');
+  const status = $('shelfComparisonStatus');
+  panel.hidden = !comparing;
+  status.hidden = !pinned;
+  status.textContent = pinned ? `Pinned: ${pinned.name}.${comparing ? '' : ' Choose another bottle to compare.'}` : '';
+  if (!comparing) {
+    panel.replaceChildren();
+    pinnedImage.alt = '';
+    return;
+  }
+  pinnedImage.src = imageSource(pinned);
+  pinnedImage.alt = `Pinned bottle: ${pinned.name}`;
+  const tiers = ['top', 'heart', 'base'];
+  const cells = tiers.map(tier => [
+    tier[0].toUpperCase() + tier.slice(1),
+    item.notes[tier].map(note => note.name).join(', ') || 'Not recorded',
+    pinned.notes[tier].map(note => note.name).join(', ') || 'Not recorded'
+  ]);
+  cells.unshift(['Remaining', shelfVolume(item), shelfVolume(pinned)]);
+  panel.innerHTML = `<table class="shelf-comparison">
+    <caption class="sr-only">Bottle notes and remaining volume</caption>
+    <thead><tr><td></td><th scope="col">${h(item.name)}</th><th scope="col">${h(pinned.name)}</th></tr></thead>
+    <tbody>${cells.map(([label, current, reference]) =>
+      `<tr><th scope="row">${label}</th><td>${h(current)}</td><td>${h(reference)}</td></tr>`
+    ).join('')}</tbody>
+  </table>`;
+}
+
+function renderShelfOptions(options, item) {
+  const rail = $('sotdOptionsRail');
+  if (!rail) return;
+  const focusedId = rail.contains(document.activeElement) ? document.activeElement.dataset.sotd : '';
+  const nextMarkup = options.map(({ item: bottle, seasonScore }) => {
+    const picked = bottle.id === item?.id;
+    const summary = seasonScore == null ? shelfVolume(bottle) : `Season ${seasonScore}/100`;
+    return `<button type="button" class="shelf-choice" data-sotd="${h(bottle.id)}" aria-pressed="${picked}">
+      <img src="${h(imageSource(bottle))}" alt="" width="44" height="52" loading="lazy">
+      <span><strong>${h(bottle.name)}</strong><small>${h(summary)}</small></span>
+    </button>`;
+  }).join('');
+  const scrollTop = rail.scrollTop;
+  const scrollLeft = rail.scrollLeft;
+  rail.innerHTML = nextMarkup;
+  rail.scrollTop = scrollTop;
+  rail.scrollLeft = scrollLeft;
+  if (focusedId) rail.querySelector(`[data-sotd="${CSS.escape(focusedId)}"]`)?.focus({ preventScroll: true });
+
+  const active = rail.querySelector('[aria-pressed="true"]');
+  if (!active) return;
+  const itemBox = active.getBoundingClientRect();
+  const railBox = rail.getBoundingClientRect();
+  if (itemBox.top < railBox.top) rail.scrollTop -= railBox.top - itemBox.top;
+  if (itemBox.bottom > railBox.bottom) rail.scrollTop += itemBox.bottom - railBox.bottom;
+  if (itemBox.left < railBox.left) rail.scrollLeft -= railBox.left - itemBox.left;
+  if (itemBox.right > railBox.right) rail.scrollLeft += itemBox.right - railBox.right;
+}
+
+function stepShelf(direction, focusedChoice = null) {
+  const rail = $('sotdOptionsRail');
+  const options = Array.from(rail.querySelectorAll('[data-sotd]'));
+  if (options.length < 2) return;
+  const current = options.findIndex(button => button.dataset.sotd === (focusedChoice || currentSotdFragranceId));
+  const next = options[(current + direction + options.length) % options.length].dataset.sotd;
+  initSotdRecommendation(next, null, direction);
+  if (focusedChoice) rail.querySelector(`[data-sotd="${CSS.escape(next)}"]`)?.focus({ preventScroll: true });
+}
+
+function setShelfMode(mode) {
+  shelfMode = mode;
+  $('shelfAllBtn').setAttribute('aria-pressed', String(mode === 'all'));
+  $('shelfTodayBtn').setAttribute('aria-pressed', String(mode === 'today'));
+  $('shelfFilters').hidden = mode !== 'today';
+  initSotdRecommendation(mode === 'all' ? currentSotdFragranceId : null);
+}
+
+function initShelf() {
+  const artwork = $('shelfArtwork');
+  if (!artwork) return;
+  $('shelfAllBtn').addEventListener('click', () => setShelfMode('all'));
+  $('shelfTodayBtn').addEventListener('click', () => setShelfMode('today'));
+  $('shelfPreviousBtn').addEventListener('click', () => stepShelf(-1));
+  $('sotdRefreshBtn').addEventListener('click', () => stepShelf(1));
+  $('shelfCompareBtn').addEventListener('click', () => {
+    shelfPinnedId = shelfPinnedId ? null : currentSotdFragranceId;
+    renderShelfComparison(collection.find(item => item.id === currentSotdFragranceId));
+  });
+  $('sotdOptionsRail').addEventListener('keydown', event => {
+    const choice = event.target.closest('[data-sotd]');
+    if (!choice) return;
+    const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    stepShelf(direction, choice.dataset.sotd);
+  });
+
+  const image = $('sotdImg');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let swipe;
+  const release = () => {
+    const position = image.style.transform;
+    image.style.removeProperty('transform');
+    swipe = null;
+    return position;
+  };
+
+  artwork.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    swipe = { x: event.clientX, y: event.clientY };
+    artwork.setPointerCapture(event.pointerId);
+  });
+  artwork.addEventListener('pointermove', event => {
+    if (!swipe || !event.isPrimary || reducedMotion.matches) return;
+    const dx = event.clientX - swipe.x;
+    const dy = event.clientY - swipe.y;
+    if (Math.abs(dx) <= Math.abs(dy)) return;
+    image.getAnimations().forEach(animation => animation.cancel());
+    image.style.transform = `translateX(${Math.max(-72, Math.min(72, dx * .65))}px)`;
+  });
+  artwork.addEventListener('pointercancel', release);
+  artwork.addEventListener('pointerup', event => {
+    if (!event.isPrimary || !swipe) return;
+    const dx = event.clientX - swipe.x;
+    const dy = event.clientY - swipe.y;
+    const position = release();
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+      stepShelf(dx < 0 ? 1 : -1);
+    } else if (position && !reducedMotion.matches) {
+      image.animate([{ transform: position }, { transform: 'translateX(0)' }], { duration: 180, easing: 'ease-out' });
+    }
+  });
+}
+
+function initSotdRecommendation(targetId = null, season = null, direction = 1) {
   initSotdControls();
   const cal = getCalendarSeasonInfo();
   if (sotdTimeFilter !== 'auto') cal.timeLabel = sotdTimeFilter === 'day' ? 'Daytime' : 'Evening';
   sotdActiveSeason = season || sotdActiveSeason || cal.calendarSeason;
-  const candidates = getInSeasonCandidates(sotdActiveSeason);
+  const todayMode = shelfMode === 'today';
+  const candidates = todayMode ? getInSeasonCandidates(sotdActiveSeason) : collection.map(item => ({ item }));
   const set = (id, value) => { if ($(id)) $(id).textContent = value; };
-  for (const s of ['spring', 'summer', 'autumn', 'winter']) {
+  for (const s of todayMode ? ['spring', 'summer', 'autumn', 'winter'] : []) {
     const cap = s[0].toUpperCase() + s.slice(1);
     const button = document.querySelector(`.sotd-season-btn[data-season="${s}"]`);
     set(`sotdCount${cap}`, getInSeasonCandidates(s).length);
@@ -1073,44 +1249,32 @@ function initSotdRecommendation(reroll = false, targetId = null, season = null) 
     }
   }
   const cap = sotdActiveSeason[0].toUpperCase() + sotdActiveSeason.slice(1);
-  set('sotdSectionDesc', `${plural(candidates.length, 'bottle')} match. Ranked by season, then time of day and rating.`);
-  const pool = reroll ? candidates.filter(c => c.item.id !== currentSotdFragranceId) : candidates;
-  const item = candidates.find(c => c.item.id === targetId)?.item || (reroll && pool.length ? pool[Math.floor(Math.random() * pool.length)].item : candidates[0]?.item);
-  const rail = $('sotdOptionsRail');
-  if (rail) {
-    // Rebuilding the rail would drop keyboard focus; restore it to the same option afterwards.
-    const focusedId = rail.contains(document.activeElement) ? document.activeElement.dataset?.sotd : null;
-    rail.innerHTML = candidates.map(c => `<button type="button" class="thumb ${c.item.id === item?.id ? 'active' : ''}" data-sotd="${h(c.item.id)}" aria-pressed="${c.item.id === item?.id}"><img src="${h(imageSource(c.item))}" alt="" width="290" height="455" loading="lazy"><span class="thumb-name">${h(c.item.name)}</span><span class="thumb-meta">Season ${c.seasonScore}/100</span></button>`).join('');
-    if (focusedId) rail.querySelector(`[data-sotd="${CSS.escape(focusedId)}"]`)?.focus();
-  }
-  set('sotdOptionsTitle', `${cap} options (${candidates.length})`);
+  set('sotdSectionDesc', `${plural(candidates.length, 'bottle')} match. Ranked by season, time of day and rating.`);
+  const item = candidates.find(candidate => candidate.item.id === targetId)?.item || candidates[0]?.item;
+  renderShelfOptions(candidates, item);
+  set('sotdOptionsTitle', todayMode ? `${cap} picks` : 'Collection');
   if ($('sotdInspectBtn')) $('sotdInspectBtn').disabled = !item;
   if ($('sotdRefreshBtn')) $('sotdRefreshBtn').disabled = candidates.length < 2;
+  if ($('shelfPreviousBtn')) $('shelfPreviousBtn').disabled = candidates.length < 2;
   const rank = candidates.findIndex(c => c.item.id === item?.id);
   const picked = candidates[rank];
-  set('sotdReason', picked ? sotdReason(picked, rank, candidates.length, cal.timeLabel) : '');
+  currentSotdFragranceId = item?.id || null;
+  renderShelfComparison(item);
+  set('shelfPosition', item ? `${rank + 1} / ${candidates.length}` : '0 / 0');
+  set('sotdReason', todayMode && picked ? sotdReason(picked, rank, candidates.length, cal.timeLabel) : '');
+  set('shelfBrand', item?.brand || '');
+  set('shelfVolume', item ? shelfVolume(item) : '');
+  set('shelfConcentration', item?.concentration || '');
+  set('sotdCloneMeta', item?.cloneOf ? `Inspired by ${item.cloneOf.originalName}` : '');
+  updateSotdArtwork(item, direction);
   if (!item) {
-    currentSotdFragranceId = null;
-    set('sotdTitle', 'No rated bottles for this season');
-    if ($('sotdImg')) {
-      $('sotdImg').src = Inventory.FALLBACK;
-      $('sotdImg').alt = 'Bottle placeholder';
-    }
-    for (const id of ['sotdSubtitle', 'sotdCloneMeta', 'sotdTopNotes', 'sotdHeartNotes', 'sotdBaseNotes', 'sotdBlueprint', 'sotdLayeringGrid', 'sotdAccordsPreview']) {
+    set('sotdTitle', todayMode ? 'No matching bottles' : 'Your shelf is empty');
+    for (const id of ['sotdTopNotes', 'sotdHeartNotes', 'sotdBaseNotes', 'sotdBlueprint', 'sotdLayeringGrid', 'sotdAccordsPreview']) {
       if ($(id)) $(id).replaceChildren();
     }
     return;
   }
-  currentSotdFragranceId = item.id;
-  if ($('sotdImg')) {
-    $('sotdImg').src = imageSource(item);
-    $('sotdImg').alt = item.name;
-  }
   set('sotdTitle', item.name);
-  const notes = [item.notes.top[0], item.notes.heart[0], item.notes.base[0]]
-    .filter(Boolean).map(note => note.name);
-  set('sotdSubtitle', [...new Set(notes)].join(' · '));
-  set('sotdCloneMeta', item.cloneOf ? `Inspired by ${item.cloneOf.originalName} · provisional reference` : item.brand);
   for (const tier of ['top', 'heart', 'base']) {
     set(`sotd${tier[0].toUpperCase() + tier.slice(1)}Notes`, item.notes[tier].map(n => n.name).join(', ') || 'Not recorded');
   }
@@ -1570,7 +1734,7 @@ function refreshPage() {
     syncFilterControls();
     renderCollectionGrid();
   }
-  if (document.body.dataset.page === 'home') initSotdRecommendation(false, currentSotdFragranceId);
+  if (document.body.dataset.page === 'home') initSotdRecommendation(currentSotdFragranceId);
   if (document.body.dataset.page === 'layering') {
     renderLayeringDuos();
     initInteractivePairingStudio();
@@ -1657,9 +1821,9 @@ document.addEventListener('DOMContentLoaded', () => {
       $('pairingNoteText')?.focus();
     }
     const season = e.target.closest('.sotd-season-btn');
-    if (season) initSotdRecommendation(false, null, season.dataset.season);
+    if (season) initSotdRecommendation(null, season.dataset.season);
     const scent = e.target.closest('[data-sotd]');
-    if (scent) initSotdRecommendation(false, scent.dataset.sotd);
+    if (scent) initSotdRecommendation(scent.dataset.sotd);
   });
   document.addEventListener('input', event => {
     if (event.target.id === 'detailRemainingSlider') $('detailRemaining').value = event.target.value;
@@ -1668,7 +1832,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target.tagName === 'IMG' && !e.target.src.endsWith(Inventory.FALLBACK)) e.target.src = Inventory.FALLBACK;
   }, true);
   $('sotdInspectBtn')?.addEventListener('click', () => openDetailModal(currentSotdFragranceId));
-  $('sotdRefreshBtn')?.addEventListener('click', () => initSotdRecommendation(true));
+  initShelf();
   $('modeCuratedDuosBtn')?.addEventListener('click', () => setLayeringMode(false));
   $('modeInteractiveStudioBtn')?.addEventListener('click', () => setLayeringMode(true));
   $('baseFragranceSelect')?.addEventListener('change', e => updateInteractivePairings(e.target.value));
