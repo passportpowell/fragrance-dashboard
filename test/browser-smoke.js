@@ -170,9 +170,16 @@ const server=http.createServer((req,res)=>{
     assert(await page.locator('#sotdReason').innerText().then(t=>/season \d+\/100/.test(t)));
     const option=page.locator('#sotdOptionsRail [data-sotd]').nth(1);const optionId=await option.getAttribute('data-sotd');await option.focus();await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.sotd),optionId);
-    await page.waitForFunction(() => document.getElementById('sotdImg').getAnimations().some(
-      animation => animation.effect.getTiming().duration === 360
-    ));
+    const animated = await page.locator('#sotdImg').evaluate(image => new Promise(resolve => {
+      const deadline = performance.now() + 1500;
+      const check = () => {
+        const running = image.getAnimations().some(animation => animation.effect.getTiming().duration === 360);
+        if (running || performance.now() >= deadline) resolve(running);
+        else requestAnimationFrame(check);
+      };
+      check();
+    }));
+    assert(animated, 'Selecting a scent should animate its image');
     assert.equal(await page.locator('#sotdOptionsRail [data-sotd][aria-pressed="true"]').getAttribute('data-sotd'), optionId);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.locator('#sotdOptionsRail [data-sotd]').first().click();
