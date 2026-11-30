@@ -1,3 +1,44 @@
+# Fragrance Dashboard — Session Log
+
+## 2026-11-30T20:57:54Z — Codex / GPT-6.2 Sol (medium)
+- Updated the handoff, active checklist and decisions for the interactive shelf.
+- Verified both previews and addressed the Playwright polling failure under the existing CSP.
+- Current state and release checks: [docs/HANDOFF.md](docs/HANDOFF.md).
+
+## 2026-11-30 20:55 UTC - Codex / GPT-6.2 Sol
+- Pushed the verified interactive shelf to GitHub master at b93ee0c.
+- 30 unit tests, source validation and 38 Chromium checks passed. See [docs/HANDOFF.md](docs/HANDOFF.md).
+
+## 2026-11-30 20:52 UTC — Codex / GPT-6.2 Sol (high)
+- Replaced the motion stage with direct shelf browsing and side-by-side comparison.
+- 30 unit tests, source validation and 38 Chromium checks passed. The private preview serves the shelf.
+- See [docs/HANDOFF.md](docs/HANDOFF.md) for preview and rollback references.
+
+## 2026-11-30 20:42 UTC — Codex / GPT-6.2 Sol (medium)
+- Pushed verified Scent Index baseline 3dfa65a to master. GitHub CI passed.
+- Built an accord-lit bottle stage and matching gallery on local motion-redesign. 30 unit tests and 37 browser checks passed.
+- See [docs/HANDOFF.md](docs/HANDOFF.md) for preview and current state.
+
+## 2026-11-30 20:30 UTC — Codex / GPT-6.2 Sol (medium)
+- Rebuilt all five views and sourced 20 product packshots for the private preview.
+- 30 Node tests and 36 Chromium checks passed. Local and Tailscale routes returned HTTP 200.
+- See [docs/HANDOFF.md](docs/HANDOFF.md) and [photo sources](assets/README.md).
+
+## 2026-11-30 20:11 UTC ? Codex / GPT-6.2 Sol (medium)
+- Finished the five-page catalog redesign with shared templates, new type, owner photos and simpler bottle details.
+- 30 Node tests, seed validator and 35 Chromium checks passed. Localhost and tailnet returned 200 on all five pages.
+- Working tree only. See [docs/HANDOFF.md](docs/HANDOFF.md) for preview and open decisions.
+
+## 2026-11-30 20:10 UTC — Claude Code / Opus 5.5 (high)
+- Applied audit P1/P2 fixes: stale detail-save guard, mobile hero/grid overflow, derived pair counts (40), CI workflow, SOTD stock/reason/focus, filter focus + live count, pairing experiments, wear estimate + Undo.
+- Verification: node tests 30/30, validator PASS, browser smoke 35/35 (touch 320/375/390, both themes). Impeccable: 1 pre-existing finding.
+- Preview on https://passportpowell.tail0be63c.ts.net:62872/ (tailscale serve, loopback 62872). Uncommitted; nothing pushed. Pointer: docs/HANDOFF.md.
+
+## 2026-11-30 18:37 UTC — Codex / GPT-6.2 Sol
+- Verified public GitHub and Vercel links and all 37 deployment outputs. Audited inventory, mobile layout, keyboard use, recommendations, and publishing.
+- npm test 28/28 plus validator passed. Browser smoke failed at 40 vs 30. Targeted Chromium reproduced stale volume overwrites, mobile overflow, focus loss, and depleted-bottle recommendations.
+- Audit summary and priorities: docs/HANDOFF.md.
+
 ## 2026-11-18 13:12 UTC — Antigravity / Gemini 4 Hydrogen (XHigh)
 - Completed architectural theme & layout overhaul (`Le Laboratoire Architectural` / `Nocturne Extrait`, `Bodoni Moda` + `Manrope` + `JetBrains Mono`), rich accord-bar bottle spec cards, Hero Telemetry Strip, unified SOTD workbench, 3-col directory, and sticky `occasions.html` quick-jump rail.
 - Restored `HANDOVER.md` pointer, updated `README.md`, hardened `scripts/build.js` against Windows `public/` handle locks, and reduced Impeccable detector findings from 105 down to 1 (`copy-lint.mjs`: `0 FAIL / 0 WARN` across all 5 pages; `npm test`: `28/28` pass).
@@ -38,8 +79,6 @@
 - 26 Node tests + source validator +28 Chromium checks passed; same-family review correction applied.
 - Evidence: docs/audit/ACCURACY-AUDIT-Codex-2026-10-16_17-58-BST.md.
 
-# Fragrance Dashboard — Session Log
-
 - 2026-10-13T17:23:50.018Z | Codex / GPT-6.1 Sol | Full audit remediation pushed to master and configured production main; concurrent README history preserved.
   Verification:23 tests,28 Chromium checks; production Ready,12 SHA-256 body matches,private/source404s,headers/cache and live filter/dialog checked.
   Evidence: docs/audit/REMEDIATION-Codex-2026-10-13_18-07-30-BST.md and LIVE-VERIFICATION-Codex-2026-10-13.json. Tailscale routes preserved.
@@ -56,7 +95,7 @@
 
 - 2026-10-13T14:13Z | Claude Code / claude-opus-5-5 | Full project audit (read-only; no source changes) -> docs/audit/[PC] AUDIT-claude-opus-5-5-2026-10-13_1513.md. Top issues: GitHub footer icon removed in 7474212, no Tailscale link in UI, uncommitted AGENTS.md drops secrets rule, localStorage stale-data bug, Fragrantica-sourced images under MIT. Validator passes. JEV: inline/sonnet-medium -> used opus inline.
 
-- 2026-10-11T01:59:00Z | Antigravity / Gemini 3.8 Flash (High) | Created public GitHub repository passportpowell/fragrance-dashboard and pushed all code (branches master and main). Added vercel.json for static site deployment. Initiated Vercel CLI device deployment flow (waiting on user auth code CGVF-BPMG at https://vercel.com/oauth/device?user_code=CGVF-BPMG).
+- 2026-10-11T01:59:00Z | Antigravity / Gemini 3.8 Flash (High) | Created public GitHub repository passportpowell/fragrance-dashboard and pushed all code (branches master and main). Added vercel.json for static site deployment. Initiated the Vercel CLI device authorization flow.
 - 2026-10-11T01:53:00Z | Antigravity / Gemini 3.8 Flash (High) | Completed major architectural and visual pivot: transformed project from an admin dashboard into a luxury, premium, badass editorial maison website ("L'Atelier Olfactif"). Default to Editorial Light Mode (ecru/alabaster, deep caviar, warm champagne gold) with OLED dark mode toggle. Replaced phone shelf crops with pristine studio-grade packshot imagery for all 20 fragrances. Added lifestyle scenario ribbon (Running, Walking, Date Night, etc.), high-fashion editorial hero with SOTD pedestal, and preserved Layering Atelier with mandatory footer GitHub link. Server active on 62872 and Tailscale HTTPS.
 - 2026-10-11T01:41:00Z | Antigravity / Gemini 3.8 Flash (High) | Implemented Layering Atelier & Olfactory Synergy Lab: Interactive Pairing Studio (user selects base flacon and gets ranked companion suggestions from 98% to lowest compatibility with olfactory rationales and spray blueprints) + Auto-Curated Signature Duos mode (Top 6 pre-calculated pairings with dual-flacon stages). Added quick-jump button to floating island nav. 100% tests pass.
 - 2026-10-11T01:30:00Z | Antigravity / Gemini 3.8 Flash (High) | Processed 4 new close-up shelf photos: added 5 new Perfume Parlour fragrances (Herb Garden 1598 / Layton, Astray Fruit 1947 / Lost Cherry, Leaf Flavour 0401 / Tobacco Vanille, Noire Illusion 1746 / Black Phantom, Second Particle 1980 / Molecule 02). Confirmed Wood Miracle 1872 black bottle. Cropped photos for all 20 bottles. Total inventory expanded to 20 fragrances. All automated validation tests pass.
