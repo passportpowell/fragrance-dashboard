@@ -1,5 +1,8 @@
 # Otis Powell Fragrance Collection
 
+
+**Portfolio:** [otispowell.co.uk/work](https://otispowell.co.uk/work) · **Live demo:** [fragrance-dashboard.vercel.app](https://fragrance-dashboard.vercel.app/)
+
 A five-page personal fragrance dashboard and local browser inventory manager built with semantic HTML, custom CSS tokens, and vanilla JavaScript. The static production build and automated test suite rely exclusively on the Node.js standard library with zero external runtime dependencies.
 
 ## Features & Architecture
