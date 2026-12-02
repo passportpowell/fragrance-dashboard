@@ -17,7 +17,7 @@ test('production build excludes internal/source files and rebuild removes stale 
   execFileSync(process.execPath, ['scripts/build.js'], { cwd: root });
   const files = walk(output);
   assert.equal(files.filter(name => name.endsWith('.html')).length, 5);
-  const allowed = /^(?:index|collection|occasions|layering|guide)\.html$|^css\/styles\.css$|^js\/(?:app|data|inventory|theme)\.js$|^(?:robots\.txt|sitemap\.xml)$|^assets\/bottles\/(?:cropped\/[\w-]+\.(?:jpg|jpeg|png|webp)|(?:default-bottle|fresh-aquatic-blue|niche-flacon-amber|pp-extrait-gold|pp-spray-black)\.svg)$/i;
+  const allowed = /^(?:index|collection|occasions|layering|guide)\.html$|^css\/styles\.css$|^js\/(?:app|data|inventory|theme)\.js$|^(?:robots\.txt|sitemap\.xml)$|^assets\/bottles\/(?:packshots\/[\w-]+\.webp|cropped\/[\w-]+\.(?:jpg|jpeg|png|webp)|(?:default-bottle|fresh-aquatic-blue|niche-flacon-amber|pp-extrait-gold|pp-spray-black)\.svg)$/i;
   for (const file of files) assert.match(file, allowed, `Unapproved output: ${file}`);
   assert.ok(!files.some(file => /studio|user_photos|secret|docs|skills|\.git|test\//.test(file)));
   assert.ok(fs.existsSync(path.join(root, 'assets/bottles/user_photos/shelf_1_pp_row.jpg')));

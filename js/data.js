@@ -1190,9 +1190,39 @@ const FRAGRANCE_DATABASE = [
   }
 ];
 
-// Curated profiles with owner photographs of the actual collection.
+// Product photos (assets/bottles/packshots) and the product page each one came from.
+const PRODUCT_PHOTO_SOURCES = {
+  "after_effect_fa_paris.webp": "https://www.french-avenue-parfum.com/produit/after-effect-french-avenue/",
+  "pp_navy_intense.webp": "https://perfume-parlour.co.uk/products/navy-intense-for-men-0061",
+  "voux_elegante.webp": "https://makeup.ae/en/product/894059/",
+  "tf_noir_extreme.webp": "https://www.tomfordbeauty.com/products/noir-extreme-eau-de-parfum",
+  "pp_intense_aroma_exploding.webp": "https://perfume-parlour.co.uk/products/intense-aroma-exploding-for-men-1484",
+  "laya_edp.webp": "https://www.feelingsexy.com.au/laya-by-neemah-315537/",
+  "pp_wood_miracle.webp": "https://perfume-parlour.co.uk/products/wood-miracle-1872",
+  "pp_particle.webp": "https://perfume-parlour.co.uk/collections/top-10-sellers-for-unisex/products/particle-iso-e-super-1365",
+  "pp_citrus_particle_0616.webp": "https://perfume-parlour.co.uk/products/citrus-particle-0616?variant=44986482917654",
+  "pp_intenso_water.webp": "https://perfume-parlour.co.uk/products/intenso-water-for-men-1329",
+  "pp_sweet_water.webp": "https://perfume-parlour.co.uk/products/sweet-water-for-men-1262",
+  "dg_the_one.webp": "https://www.dolcegabbana.com/en-us/beauty/perfumes-for-him/the-one-for-men/the-one-for-men-edp-100ml---158057971180547.html",
+  "tf_oud_wood_spray.webp": "https://www.tomfordbeauty.com/products/oud-wood-all-over-body-spray",
+  "bbw_mahogany_woods.webp": "https://www.bathandbodyworks.com.my/p/mahogany-woods-body-spray-28005019.html",
+  "lynx_oud_vanilla.webp": "https://buysoaponline.com/product/lynx-signature-oud-wood-dark-vanilla-daily-fragrance-100ml/",
+  "pp_herb_garden_1598.webp": "https://perfume-parlour.co.uk/products/herb-garden-1598",
+  "pp_astray_fruit_1947.webp": "https://www.perfume-parlour.es/product/astray-fruit-1947-inspirado-en-lost-cherry-by-tom-ford",
+  "pp_leaf_flavour_0401.webp": "https://perfume-parlour.co.uk/products/leaf-flavour-0401",
+  "pp_noire_illusion_1746.webp": "https://www.perfume-parlour.es/product/noire-illusion-1746-inspirado-en-black-phantom-by-kilian",
+  "pp_second_particle_1980.webp": "https://perfume-parlour.co.uk/products/second-particle-ambroxan-1980?variant=44985406718230"
+};
+
+// Show the maker's product photo for each bottle; the owner's shelf photo stays in userPhoto.
 FRAGRANCE_DATABASE.forEach(item => {
-  item.image = item.userPhoto || 'assets/bottles/default-bottle.svg';
+  const packshot = item.userPhoto ? item.userPhoto.split('/').pop().replace(/\.[^.]+$/, '.webp') : '';
+  const source = PRODUCT_PHOTO_SOURCES[packshot];
+  item.image = source ? 'assets/bottles/packshots/' + packshot : item.userPhoto || 'assets/bottles/default-bottle.svg';
+  if (source) {
+    item.photoSource = source;
+    item.photoCredit = 'Product photo: ' + new URL(source).hostname.replace(/^www\./, '');
+  }
   if (item.brand === "Ne'emah / Ene'emahe") item.brand = "Ne'emah";
   item.provenance = 'Curated personal collection profile. Notes, accords, packaging, years, ratings, volumes, similarity, performance and wear scores are provisional unless separately confirmed.';
 });

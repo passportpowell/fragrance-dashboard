@@ -39,14 +39,13 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.evaluate(() => document.activeElement.dataset.group), 'season');
     await page.getByRole('button', { name: 'Remove season filter summer' }).click();
     assert.equal(await seasonFilter.inputValue(), 'all');
-    if (process.argv.includes('--preview')) {
-      const photos = await page.locator('#boutiqueProductGrid img').evaluateAll(images => images.map(image => image.getAttribute('src')));
-      assert.equal(new Set(photos).size, 20);
-      assert(photos.every(src => src.startsWith('assets/bottles/packshots/')));
-      for (const src of photos) assert(fs.existsSync(path.join(output, src)), src);
-      assert(!fs.existsSync(path.join(output, 'assets/bottles/cropped')));
-    }
-    checks.push('catalog filters preserve focus, clear correctly and use packshots in preview');
+    // Every bottle shows its own product photo; shelf photos are not published.
+    const photos = await page.locator('#boutiqueProductGrid img').evaluateAll(images => images.map(image => image.getAttribute('src')));
+    assert.equal(new Set(photos).size, 20);
+    assert(photos.every(src => src.startsWith('assets/bottles/packshots/')));
+    for (const src of photos) assert(fs.existsSync(path.join(output, src)), src);
+    assert(!fs.existsSync(path.join(output, 'assets/bottles/cropped')));
+    checks.push('catalog filters preserve focus, clear correctly and show 20 distinct product photos');
 
     await page.locator('#addFragranceBtn').click();
     await page.locator('#edit-name').fill('<img src=x onerror=alert(1)> QA');
