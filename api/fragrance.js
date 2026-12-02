@@ -244,7 +244,8 @@ module.exports = async function handler(req, res) {
       input: [...history, { role: 'user', content: query }],
       instructions: 'You are Scent Index’s fragrance assistant. Answer only fragrance, wear, collection and layering questions. Keep answers under 120 words, plain text, and distinguish suggestions from verified facts. Never imply you can access personal bottles or measurements. The published collection data is ' + JSON.stringify(guide)
     });
-    return send(200, { answer });
+    // The chat window shows plain text, so drop markdown emphasis and heading marks.
+    return send(200, { answer: answer.replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[*-]\s+/gm, '• ') });
   } catch (error) {
     console.warn('Fragrance assistant upstream:', error.message);
     return send(502, { error: 'Online fragrance assistance is temporarily unavailable. Try again shortly.' });
