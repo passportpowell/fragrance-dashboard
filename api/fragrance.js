@@ -1,7 +1,11 @@
 const { FRAGRANCE_DATABASE } = require('../js/data.js');
 
 const gateway = 'https://ai-gateway.vercel.sh/v1';
+const openRouter = 'https://openrouter.ai/api/v1/chat/completions';
+const site = 'https://fragrance-dashboard.vercel.app';
+const agent = 'ScentIndex/1.0 (https://github.com/passportpowell/fragrance-dashboard)';
 const photoHost = 'https://upload.wikimedia.org/';
+const MAX_PHOTO_BYTES = 3000000; // keeps the base64 response under Vercel's 4.5 MB body limit
 const agents = new Map();
 const guide = FRAGRANCE_DATABASE.map(({ name, brand, occasions, notes }) => ({
   name, brand, occasions, notes: Object.values(notes).flat().map(note => note.name)
@@ -24,7 +28,7 @@ async function findPhoto(profile) {
   });
   const response = await fetch('https://commons.wikimedia.org/w/api.php?' + query, {
     signal: AbortSignal.timeout(4500),
-    headers: { 'User-Agent': 'ScentIndex/1.0 (https://github.com/passportpowell/fragrance-dashboard)' }
+    headers: { 'User-Agent': agent }
   });
   if (!response.ok) return null;
   const data = await response.json();
@@ -47,7 +51,85 @@ async function findPhoto(profile) {
   return null;
 }
 
-async function generate(key, { instructions, input, lookup }) {
+// Public https hosts only: no credentials, IP literals or local names.
+function publicLink(value) {
+  const link = httpsLink(value);
+  if (!link) return '';
+  const host = new URL(link).hostname;
+  return /^(localhost|.*\.(local|internal|localhost))$/i.test(host) || /^[\d.]+$/.test(host) || host.includes(':') ? '' : link;
+}
+
+async function fetchImage(url) {
+  const link = publicLink(url);
+  if (!link) return null;
+  const response = await fetch(link, {
+    signal: AbortSignal.timeout(6000),
+    headers: { 'User-Agent': agent, Accept: 'image/webp,image/jpeg,image/png' }
+  });
+  if (!response.ok || !publicLink(response.url)) return null;
+  const type = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!/^image\/(jpeg|png|webp)$/.test(type) || Number(response.headers.get('content-length')) > MAX_PHOTO_BYTES) return null;
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length < 4000 || bytes.length > MAX_PHOTO_BYTES) return null;
+  const host = new URL(link).hostname.replace(/^www\./, '');
+  return { data: `data:${type};base64,${bytes.toString('base64')}`, source: link, credit: `Product photo from ${host}` };
+}
+
+// The og:image of a cited product page is usually the brand's or retailer's bottle shot.
+async function pageImage(url) {
+  const link = publicLink(url);
+  if (!link) return '';
+  const response = await fetch(link, { signal: AbortSignal.timeout(6000), headers: { 'User-Agent': agent, Accept: 'text/html' } });
+  if (!response.ok || !/text\/html/i.test(response.headers.get('content-type') || '')) return '';
+  const html = (await response.text()).slice(0, 600000);
+  const tag = html.match(/<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]*>/i)?.[0] || '';
+  const content = tag.match(/content=["']([^"']+)["']/i)?.[1]?.replace(/&amp;/g, '&');
+  try { return content ? new URL(content, link).href : ''; } catch { return ''; }
+}
+
+async function findProductPhoto(candidate, sources) {
+  const tried = new Set();
+  const attempt = async url => {
+    if (!url || tried.has(url)) return null;
+    tried.add(url);
+    return fetchImage(url).catch(() => null);
+  };
+  const direct = await attempt(candidate);
+  if (direct) return direct;
+  for (const source of sources.slice(0, 3)) {
+    const photo = await attempt(await pageImage(source).catch(() => ''));
+    if (photo) return { ...photo, source };
+  }
+  return null;
+}
+
+async function generateOpenRouter(key, { instructions, input, lookup }) {
+  const messages = [{ role: 'system', content: instructions }, ...(Array.isArray(input) ? input : [{ role: 'user', content: input }])];
+  const response = await fetch(openRouter, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': site, 'X-Title': 'Fragrance Dashboard' },
+    signal: AbortSignal.timeout(lookup ? 26000 : 20000),
+    body: JSON.stringify({
+      model: process.env.FRAGRANCE_AI_MODEL || 'openai/gpt-4o-mini',
+      messages, max_tokens: lookup ? 1500 : 600,
+      ...(lookup ? { plugins: [{ id: 'web', max_results: 5 }] } : {})
+    })
+  });
+  if (!response.ok) throw new Error(`OpenRouter status ${response.status}`);
+  const message = (await response.json()).choices?.[0]?.message || {};
+  const answer = (typeof message.content === 'string' ? message.content : '').trim();
+  if (!answer) throw new Error('Empty OpenRouter response');
+  const sources = [...new Set((message.annotations || []).map(a => httpsLink(a.url_citation?.url)).filter(Boolean))];
+  return { answer, sources };
+}
+
+// OpenRouter is preferred: it needs only an API key. Vercel AI Gateway remains a fallback
+// and requires a card on the Vercel account before it serves requests.
+function generate(provider, request) {
+  return provider.kind === 'openrouter' ? generateOpenRouter(provider.key, request) : generateGateway(provider.key, request);
+}
+
+async function generateGateway(key, { instructions, input, lookup }) {
   const response = await fetch(gateway + '/responses', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -68,6 +150,15 @@ async function generate(key, { instructions, input, lookup }) {
   return { answer, sources };
 }
 
+const OCCASIONS = ['Gym', 'Running', 'Walking', 'Office / Work', 'Dates', 'Wedding', 'Parks', 'City Centre', 'Malls', 'Clubbing / Evening', 'Casual'];
+const OCCASION_HINTS = [[/gym|workout|sport/, 'Gym'], [/run/, 'Running'], [/walk/, 'Walking'], [/office|work|business/, 'Office / Work'],
+  [/date|romantic/, 'Dates'], [/wedding|formal/, 'Wedding'], [/park|outdoor/, 'Parks'], [/city/, 'City Centre'], [/mall|shopping/, 'Malls'],
+  [/club|night|evening|party/, 'Clubbing / Evening'], [/casual|everyday|daily/, 'Casual']];
+function occasionLabel(value) {
+  const text = value.toLowerCase();
+  return OCCASIONS.find(label => label.toLowerCase() === text) || OCCASION_HINTS.find(([pattern]) => pattern.test(text))?.[1] || '';
+}
+
 function profileFrom(answer, sources) {
   const start = answer.indexOf('{');
   const end = answer.lastIndexOf('}');
@@ -81,7 +172,13 @@ function profileFrom(answer, sources) {
   if (!profile.name || !profile.brand) return null;
   profile.description = clean(raw.description, 800);
   for (const field of ['top', 'heart', 'base', 'mainAccords', 'occasions']) profile[field] = list(raw[field]);
-  return profile;
+  profile.occasions = [...new Set(profile.occasions.map(occasionLabel).filter(Boolean))];
+  // A fragrance is not a clone of itself.
+  const same = (a, b) => a.toLowerCase().replace(/[^a-z0-9]/g, '') === b.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (profile.originalName && (same(profile.originalName, profile.name) || (profile.originalHouse && same(profile.originalHouse, profile.brand)))) {
+    profile.originalName = profile.originalHouse = '';
+  }
+  return { profile, image: publicLink(raw.image) };
 }
 
 module.exports = async function handler(req, res) {
@@ -112,9 +209,11 @@ module.exports = async function handler(req, res) {
   if (!lookup && body?.action !== 'chat') return send(400, { error: 'Choose a supported action.' });
   const query = clean(body.query, lookup ? 160 : 500);
   if (!query) return send(400, { error: 'Enter a fragrance or question.' });
-  const key = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN ||
+  const gatewayKey = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN ||
     (process.env.VERCEL === '1' ? req.headers['x-vercel-oidc-token'] : null);
-  if (!key) return send(503, { error: 'Online fragrance assistance is temporarily unavailable.' });
+  const provider = process.env.OPENROUTER_API_KEY ? { kind: 'openrouter', key: process.env.OPENROUTER_API_KEY }
+    : gatewayKey ? { kind: 'gateway', key: gatewayKey } : null;
+  if (!provider) return send(503, { error: 'Online fragrance assistance is temporarily unavailable.' });
   const now = Date.now();
   for (const [ip, window] of agents) if (now >= window.until) agents.delete(ip);
   const ip = req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress;
@@ -125,19 +224,23 @@ module.exports = async function handler(req, res) {
 
   try {
     if (lookup) {
-      const result = await generate(key, {
+      const result = await generate(provider, {
         lookup, input: query,
-        instructions: 'Find the exact commercial fragrance and concentration using official brand or reputable fragrance sources. Cite the pages using web search citation annotations. Return only one JSON object with keys match (boolean), name, brand, concentration, description, originalName, originalHouse, longevity, sillage (strings), and top, heart, base, mainAccords, occasions (arrays of strings). Set match false if the fragrance or variant is ambiguous or unverified. Use only supported notes and clone references, with empty fields for missing facts. Describe reported performance as such. Occasions may be suggestions and use these exact labels where appropriate: Gym, Running, Walking, Office / Work, Dates, Wedding, Parks, City Centre, Malls, Clubbing / Evening, Casual. Do not guess ratings, scores, or inventory. Keep citation markers outside the JSON object.'
+        instructions: 'Find the exact commercial fragrance and concentration using official brand or reputable fragrance sources. Cite the pages using web search citation annotations. Return only one JSON object with keys match (boolean), name, brand, concentration, description, originalName, originalHouse, longevity, sillage, image (strings), and top, heart, base, mainAccords, occasions (arrays of strings). image is a direct https URL of a JPEG, PNG or WebP product photo of this exact bottle from the official brand or a retailer page you cited, or empty if you did not see one. Set match false if the fragrance or variant is ambiguous or unverified. Use only supported notes, with empty fields for missing facts. Fill originalName and originalHouse only when sources describe this fragrance as a clone, dupe or inspired-by version of a fragrance from another house; otherwise leave both empty. Describe reported performance as such. Occasions may be suggestions and use these exact labels where appropriate: Gym, Running, Walking, Office / Work, Dates, Wedding, Parks, City Centre, Malls, Clubbing / Evening, Casual. Do not guess ratings, scores, or inventory. Keep citation markers outside the JSON object.'
       });
-      const profile = profileFrom(result.answer, result.sources);
-      if (!profile) return send(404, { error: 'No verified match. Try adding the brand and concentration, or enter the details by hand.' });
-      const photo = await findPhoto(profile).catch(() => null);
+      const found = profileFrom(result.answer, result.sources);
+      if (!found) return send(404, { error: 'No verified match. Try adding the brand and concentration, or enter the details by hand.' });
+      const { profile } = found;
+      // Bound photo search so the whole lookup stays inside the function's time limit.
+      const timeout = new Promise(resolve => setTimeout(resolve, 12000, null));
+      const photo = await Promise.race([findProductPhoto(found.image, result.sources), timeout]).catch(() => null) ||
+        await findPhoto(profile).catch(() => null);
       return send(200, { profile, photo, sources: result.sources.slice(0, 3) });
     }
     const history = Array.isArray(body.history) ? body.history.slice(-6).flatMap(turn =>
       ['user', 'assistant'].includes(turn?.role) && typeof turn.content === 'string'
         ? [{ role: turn.role, content: clean(turn.content, 900) }] : []) : [];
-    const { answer } = await generate(key, {
+    const { answer } = await generate(provider, {
       input: [...history, { role: 'user', content: query }],
       instructions: 'You are Scent Index’s fragrance assistant. Answer only fragrance, wear, collection and layering questions. Keep answers under 120 words, plain text, and distinguish suggestions from verified facts. Never imply you can access personal bottles or measurements. The published collection data is ' + JSON.stringify(guide)
     });

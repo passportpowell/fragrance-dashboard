@@ -46,7 +46,7 @@
     if (!item.name || !item.brand) fail('Every bottle needs a name and brand.');
     const photoSource = text(input.photoSource, 'Photo source', 1200);
     const photoCredit = text(input.photoCredit, 'Photo credit', 300);
-    if (/^https:\/\/commons\.wikimedia\.org\/wiki\/File:[^\s]+$/.test(photoSource)) item.photoSource = photoSource;
+    if (/^https:\/\/[^\s"<>]+$/.test(photoSource)) item.photoSource = photoSource;
     if (photoCredit) item.photoCredit = photoCredit;
     const profileSources = strings(input.profileSources, 'Profile sources', 1200).filter(url => {
       try { return new URL(url).protocol === 'https:'; } catch { return false; }

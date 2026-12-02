@@ -4,7 +4,7 @@
   "buildCommand": "node scripts/build.js",
   "outputDirectory": "public",
   "installCommand": "",
-  "functions": { "api/fragrance.js": { "maxDuration": 40 } },
+  "functions": { "api/fragrance.js": { "maxDuration": 60 } },
   "redirects": [
     {
       "source": "/vault",
