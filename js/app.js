@@ -709,7 +709,7 @@ function initDialogs() {
       if (e.target === dialog && dialog.id !== 'addBottleModal') closeDialog();
     });
   });
-  for (const id of ['modalCloseBtn', 'addModalCloseBtn', 'cancelAddBtn', 'mobileDrawerClose', 'chatClose']) {
+  for (const id of ['modalCloseBtn', 'addModalCloseBtn', 'cancelAddBtn', 'mobileDrawerClose']) {
     $(id)?.addEventListener('click', closeDialog);
   }
   $('mobileMenuBtn')?.addEventListener('click', () => openDialog($('mobileDrawer')));
@@ -1691,44 +1691,150 @@ function initAssistant() {
     const image = event.target;
     if (image instanceof HTMLImageElement && image.src.startsWith('https://upload.wikimedia.org/')) image.src = Inventory.FALLBACK;
   }, true);
-  const form = $('chatForm');
-  const input = $('chatQuestion');
-  const log = $('chatLog');
-  const status = $('chatStatus');
-  const send = form.querySelector('button');
-  const history = [];
-  function addTurn(role, content) {
-    history.push({ role, content });
-    const paragraph = document.createElement('p');
-    const speaker = document.createElement('strong');
-    speaker.textContent = role === 'user' ? 'You' : 'Scent assistant';
-    paragraph.append(speaker, content);
-    log.append(paragraph);
+  initChat();
+}
+
+// Floating chat. The conversation lives in localStorage, so it survives page changes and is
+// shared by every tab; whether the panel is open is remembered per tab in sessionStorage.
+// A question still waiting for its answer when the page changes is re-sent by the same tab.
+const CHAT_KEY = 'atelier_chat_v1', CHAT_OPEN_KEY = 'atelier_chat_open', CHAT_TAB_KEY = 'atelier_chat_tab';
+const CHAT_LIMIT = 40, CHAT_RESUME_MS = 90000;
+
+function readChat() {
+  try {
+    const saved = JSON.parse(storage.getItem(CHAT_KEY) || 'null');
+    const turns = Array.isArray(saved?.turns) ? saved.turns.filter(t => ['user', 'assistant'].includes(t?.role) && typeof t.content === 'string') : [];
+    return { turns: turns.slice(-CHAT_LIMIT), pending: saved?.pending && typeof saved.pending.query === 'string' ? saved.pending : null };
+  } catch {
+    return { turns: [], pending: null };
+  }
+}
+
+function writeChat(chat) {
+  try {
+    storage.setItem(CHAT_KEY, JSON.stringify({ turns: chat.turns.slice(-CHAT_LIMIT), pending: chat.pending }));
+  } catch {}
+}
+
+function session(key, value) {
+  try {
+    if (value === undefined) return sessionStorage.getItem(key);
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, value);
+  } catch {}
+  return null;
+}
+
+function initChat() {
+  const panel = $('chatPanel'), fab = $('chatOpen'), form = $('chatForm'), input = $('chatQuestion');
+  const log = $('chatLog'), status = $('chatStatus'), send = form?.querySelector('button'), dot = fab?.querySelector('.chat-fab-dot');
+  if (!panel || !fab || !form) return;
+  const intro = log.querySelector('.chat-intro');
+  const tab = session(CHAT_TAB_KEY) || `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  session(CHAT_TAB_KEY, tab);
+  let chat = readChat(), waiting = false;
+
+  function render() {
+    log.replaceChildren(...(intro ? [intro] : []), ...chat.turns.map(turn => {
+      const paragraph = document.createElement('p');
+      paragraph.className = `chat-turn chat-${turn.role}`;
+      const speaker = document.createElement('strong');
+      speaker.textContent = turn.role === 'user' ? 'You' : 'Scent assistant';
+      paragraph.append(speaker, turn.content);
+      return paragraph;
+    }));
+    if (chat.pending) {
+      const typing = document.createElement('p');
+      typing.className = 'chat-turn chat-assistant chat-typing';
+      typing.textContent = 'Thinking…';
+      log.append(typing);
+    }
+    send.disabled = waiting;
     log.scrollTop = log.scrollHeight;
   }
-  $('chatOpen').addEventListener('click', () => openDialog($('chatDialog')));
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const query = input.value.trim();
-    if (!query || send.disabled) return;
-    const previous = history.slice(-6);
-    addTurn('user', query);
-    input.value = '';
-    send.disabled = true;
-    status.textContent = 'Looking up an answer…';
+
+  function setOpen(open, focus = true) {
+    panel.hidden = !open;
+    fab.setAttribute('aria-expanded', String(open));
+    fab.setAttribute('aria-label', open ? 'Close chat' : 'Ask about scents');
+    fab.classList.toggle('is-open', open);
+    session(CHAT_OPEN_KEY, open ? '1' : null);
+    if (open) {
+      if (dot) dot.hidden = true;
+      log.scrollTop = log.scrollHeight;
+      if (focus) input.focus();
+    } else if (focus) fab.focus();
+  }
+
+  async function ask(query, previous) {
+    waiting = true;
+    chat.pending = { query, tab, at: Date.now() };
+    writeChat(chat);
+    render();
+    status.textContent = '';
+    let answer = '', offline = false;
     try {
-      const { answer } = await fragranceRequest({ action: 'chat', query, history: previous });
-      addTurn('assistant', answer);
-      status.textContent = '';
+      ({ answer } = await fragranceRequest({ action: 'chat', query, history: previous }));
     } catch {
-      const answer = offlineScentAnswer(query);
-      if (answer) addTurn('assistant', 'From your collection\n' + answer);
-      else input.value ||= query;
-      status.textContent = answer ? 'Online assistant unavailable.' : 'Online assistant unavailable. Try asking about a bottle in your collection or an occasion.';
-    } finally {
-      send.disabled = false;
+      answer = offlineScentAnswer(query);
+      offline = true;
+    }
+    chat = readChat(); // another tab may have added turns meanwhile
+    chat.pending = null;
+    if (answer) chat.turns.push({ role: 'assistant', content: offline ? 'From your collection\n' + answer : answer });
+    writeChat(chat);
+    waiting = false;
+    render();
+    status.textContent = offline
+      ? (answer ? 'Online assistant unavailable.' : 'Online assistant unavailable. Try asking about a bottle in your collection or an occasion.')
+      : '';
+    if (panel.hidden && answer && dot) dot.hidden = false;
+  }
+
+  fab.addEventListener('click', () => setOpen(panel.hidden));
+  $('chatClose').addEventListener('click', () => setOpen(false));
+  $('chatReset').addEventListener('click', () => {
+    if (waiting) return;
+    chat = { turns: [], pending: null };
+    writeChat(chat);
+    status.textContent = '';
+    render();
+    input.focus();
+  });
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      setOpen(false);
     }
   });
+  input.addEventListener('input', () => session('atelier_chat_draft', input.value || null));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const query = input.value.trim();
+    if (!query || waiting) return;
+    const previous = chat.turns.slice(-6).map(({ role, content }) => ({ role, content }));
+    chat.turns.push({ role: 'user', content: query });
+    input.value = '';
+    session('atelier_chat_draft', null);
+    ask(query, previous);
+  });
+  window.addEventListener('storage', event => {
+    if (event.key !== CHAT_KEY || waiting) return;
+    chat = readChat();
+    render();
+  });
+
+  input.value = session('atelier_chat_draft') || '';
+  // Resume a question this tab asked just before changing page.
+  const resume = chat.pending;
+  if (resume && resume.tab === tab && Date.now() - resume.at < CHAT_RESUME_MS && chat.turns.at(-1)?.role === 'user') {
+    ask(resume.query, chat.turns.slice(-7, -1).map(({ role, content }) => ({ role, content })));
+  } else if (resume && Date.now() - resume.at >= CHAT_RESUME_MS) {
+    chat.pending = null;
+    writeChat(chat);
+  }
+  render();
+  setOpen(session(CHAT_OPEN_KEY) === '1', false);
 }
 
 function initInventoryManager() {

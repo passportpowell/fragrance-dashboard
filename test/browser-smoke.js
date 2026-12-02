@@ -243,9 +243,16 @@ const server=http.createServer((req,res)=>{
     await page.locator('#chatQuestion').fill('What should I wear to work?');
     await page.getByRole('button', { name: 'Send' }).click();
     await page.getByText('Try a light citrus scent.').waitFor();
+    // The floating chat keeps its conversation and open state on another page.
+    await page.goto(url + '/guide.html', { waitUntil: 'domcontentloaded' });
+    assert.equal(await page.locator('#chatPanel').isVisible(), true);
+    await page.locator('#chatLog').getByText('Try a light citrus scent.').waitFor();
+    assert.equal(await page.locator('#main-content').evaluate(el => el.inert), false);
+    await page.locator('#chatQuestion').focus();
     await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#chatPanel').isHidden(), true);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'chatOpen');
-    checks.push('phone lookup saves a sourced photo and notes across reload; chat answers and returns focus');
+    checks.push('phone lookup saves a sourced photo and notes across reload; floating chat persists across pages and returns focus');
     const response=await page.request.get(url+'/assets/bottles/user_photos/shelf_1_pp_row.jpg');assert.equal(response.status(),404);
     checks.push('source originals absent from output');
     assert.deepEqual(errors,[]);
