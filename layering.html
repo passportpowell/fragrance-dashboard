@@ -17,7 +17,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%238b302b'%3E%3Cpath d='M9 2h6v3H9zM7 6h10l2 4v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V10l2-4z'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..700&amp;family=Hedvig+Letters+Serif:opsz@12..24&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400..600&amp;family=Public+Sans:wght@400..750&amp;display=swap" rel="stylesheet">
   <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -40,7 +40,11 @@
           <svg class="icon-moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></svg>
           <svg class="icon-sun" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         </button>
-        <button id="addFragranceBtn" type="button" class="btn btn-quiet btn-add">Add bottle</button>
+        <button id="addFragranceBtn" type="button" class="btn btn-solid btn-add">Add bottle</button>
+        <button id="chatOpen" class="btn btn-quiet chat-launch" type="button" aria-haspopup="dialog" aria-label="Ask about scents">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.6-3.8A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9 11.5h7"/></svg>
+          <span>Ask about scents</span>
+        </button>
         <button id="mobileMenuBtn" type="button" class="icon-btn menu-btn" aria-controls="mobileDrawer" aria-expanded="false" aria-label="Open menu">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
@@ -148,6 +152,7 @@
       <div class="detail-media">
         <img id="modalBottleImg" src="assets/bottles/default-bottle.svg" alt="" width="290" height="455">
         <p class="photo-caption" id="modalPhotoCaption" hidden>Product photo. Packaging can vary.</p>
+        <a id="modalPhotoCredit" class="photo-caption source-link" target="_blank" rel="noopener noreferrer" hidden></a>
       </div>
       <div class="detail-body">
         <h2 class="detail-title" id="modalTitle">Bottle details</h2>
@@ -166,6 +171,25 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="chatDialog" role="dialog" aria-modal="true" aria-labelledby="chatTitle">
+    <section class="modal-panel chat-panel">
+      <div class="modal-head">
+        <h2 id="chatTitle">Scent assistant</h2>
+        <button class="icon-btn" id="chatClose" type="button" aria-label="Close chat">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <p class="section-note">Ask about notes, what to wear, or how to layer scents. Your messages are sent to the online assistant.</p>
+      <div class="chat-log" id="chatLog" role="log" aria-label="Conversation" tabindex="0"></div>
+      <p class="field-hint" id="chatStatus" role="status"></p>
+      <form id="chatForm" class="assistant-form">
+        <label class="sr-only" for="chatQuestion">Your fragrance question</label>
+        <input id="chatQuestion" type="text" maxlength="500" placeholder="What should I wear to work?" required>
+        <button type="submit" class="btn btn-solid">Send</button>
+      </form>
+    </section>
+  </div>
+
   <div class="modal-overlay" id="addBottleModal" role="dialog" aria-modal="true" aria-labelledby="addBottleTitle">
     <div class="modal-panel modal-editor">
       <div class="modal-head">
@@ -174,6 +198,15 @@
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
+      <form id="bottleLookup" class="lookup-panel">
+        <label for="lookupQuery">Find a fragrance</label>
+        <div class="assistant-form">
+          <input id="lookupQuery" type="search" maxlength="160" placeholder="Brand, name and concentration" required>
+          <button class="btn btn-solid" type="submit">Find profile</button>
+        </div>
+        <p class="field-hint" id="lookupStatus" role="status">Search online or enter the bottle details below.</p>
+        <div class="lookup-links" id="lookupLinks"></div>
+      </form>
       <form id="addFragranceForm" class="inventory-editor"></form>
     </div>
   </div>
