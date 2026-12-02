@@ -112,7 +112,8 @@ module.exports = async function handler(req, res) {
   if (!lookup && body?.action !== 'chat') return send(400, { error: 'Choose a supported action.' });
   const query = clean(body.query, lookup ? 160 : 500);
   if (!query) return send(400, { error: 'Enter a fragrance or question.' });
-  const key = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN;
+  const key = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN ||
+    (process.env.VERCEL === '1' ? req.headers['x-vercel-oidc-token'] : null);
   if (!key) return send(503, { error: 'Online fragrance assistance is temporarily unavailable.' });
   const now = Date.now();
   for (const [ip, window] of agents) if (now >= window.until) agents.delete(ip);
