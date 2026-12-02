@@ -12,3 +12,6 @@
 - Tailnet: `tailscale serve --bg --https=62872 http://127.0.0.1:62872`. Default HTTPS route: `tailscale serve https / http://127.0.0.1:62872`.
 - Verification at implementation: 30 Node tests and source validation passed. Browser coverage includes 320, 375 and 390 px in both themes, lookup/save/reload with a fixture, and chat.
 - Public URL: https://fragrance-dashboard.vercel.app/
+- Photos: all 20 bottles use product photos from assets/bottles/packshots (now tracked and in the public build). Astray Fruit, Leaf Flavour and Noire Illusion were replaced with their own Perfume Parlour images on 2026-12-02 (previously one shared image).
+- Lookup: brand-only queries (e.g. Tom Ford) list matching fragrances to choose from. Floating chat persists across pages and tabs (localStorage atelier_chat_v1).
+- Browser smoke must run from local disk; from the UNC share the static server is too slow and navigation times out.

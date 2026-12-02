@@ -13,7 +13,7 @@ for(const item of FRAGRANCE_DATABASE){
   for(const key of ['name','brand','flaconFormat','concentration','provenance'])check(typeof item[key]==='string'&&item[key].length>0,item.id+': missing '+key);
   for(const tier of ['top','heart','base'])check(Array.isArray(item.notes?.[tier]),item.id+': invalid '+tier+' notes');
   for(const field of ['image','userPhoto'])if(item[field])check(fs.existsSync(path.join(root,item[field])),item.id+': missing '+item[field]);
-  check(item.image.startsWith('assets/bottles/cropped/'),item.id+': must show owner photograph');
+  check(item.image.startsWith('assets/bottles/packshots/'),item.id+': must show its product photo');
 }
 const html = Object.fromEntries(pages.map(p=>[p,fs.readFileSync(path.join(root,p),'utf8')]));
 for(const [page,source] of Object.entries(html)){

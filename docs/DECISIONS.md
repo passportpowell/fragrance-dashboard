@@ -24,3 +24,5 @@ Updated 13 October 2026 by Codex.
 20. (2026-11-30) The shelf defaults to all bottles. Today's Pick keeps its ranking and controls in a separate mode. Comparison is temporary and uses the same collection records as the inventory.
 
 The interactive shelf decision (20) supersedes the earlier opening screen and motion studies in 16, 17 and 19. The private preview asset boundary in 18 remains in effect.
+19. (2026-12-02) At the owner's request, the public site now shows each bottle's maker or retailer product photo (assets/bottles/packshots, committed; supersedes 5 and 18 for display). Each photo links to its product page in the details view (js/data.js PRODUCT_PHOTO_SOURCES, assets/bottles/packshots/sources.json). Owner shelf crops stay in the repo as userPhoto but are not published. Publication rights for third-party photos are not verified.
+20. (2026-12-02) A lookup for a brand or partial name returns up to 12 candidates from the cited pages; choosing one runs the full lookup. The lookup retries once when neither a profile nor candidates come back.

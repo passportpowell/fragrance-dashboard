@@ -660,3 +660,11 @@ html[data-theme="light"] .card-photo img[src*="/packshots/"] { mix-blend-mode: m
   .chat-panel { position: fixed; inset: auto .5rem calc(max(.75rem, env(safe-area-inset-bottom)) + 4.25rem); width: auto; height: min(70dvh, 34rem); }
 }
 @media (prefers-reduced-motion: reduce) { .chat-fab { transition: none; } }
+
+/* Fragrances to choose from when a lookup names a brand or partial name. */
+.lookup-choices { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr)); gap: .4rem; margin-top: .6rem; max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; }
+.lookup-choices[hidden] { display: none; }
+.lookup-choice { display: grid; align-content: center; gap: .15rem; height: auto; min-height: 44px; line-height: 1.3; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); text-align: left; cursor: pointer; }
+.lookup-choice:hover { border-color: var(--accent); }
+.lookup-choice strong { font-weight: 600; overflow-wrap: anywhere; }
+.lookup-choice span { color: var(--muted); font-size: .8rem; }

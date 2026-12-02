@@ -1500,6 +1500,8 @@ function openBottleEditor(id = null) {
   $('bottleLookup').querySelector('button').disabled = false;
   $('lookupStatus').textContent = 'Search online or enter the bottle details below.';
   $('lookupLinks').replaceChildren();
+  $('lookupChoices').replaceChildren();
+  $('lookupChoices').hidden = true;
   $('editorExtra').open = id !== null;
   editedId = id;
   pendingPhoto = null;
@@ -1634,11 +1636,17 @@ async function lookupBottle(event) {
   lookupController = controller;
   button.disabled = true;
   status.textContent = 'Searching fragrance sources and checking for a bottle photo…';
+  $('lookupChoices').hidden = true;
   try {
     const result = await fragranceRequest({ action: 'lookup', query }, controller.signal);
     if (controller.signal.aborted) return;
     if (snapshot !== JSON.stringify(editorSnapshot()) || startingPhoto !== photoToken || query !== $('lookupQuery').value.trim()) {
       status.textContent = 'Your draft changed during the search. Search again when you’re ready.';
+      return;
+    }
+    if (result.candidates?.length) {
+      showLookupChoices(result.candidates, query);
+      status.textContent = `${result.candidates.length} fragrances match “${query}”. Pick yours to fill in its profile and photo.`;
       return;
     }
     lookedUpProfile = result;
@@ -1670,6 +1678,29 @@ async function lookupBottle(event) {
   } finally {
     if (!controller.signal.aborted) button.disabled = false;
   }
+}
+
+// A brand or partial name returns several fragrances; choosing one runs the full lookup for it.
+function showLookupChoices(candidates, query) {
+  const list = $('lookupChoices');
+  list.replaceChildren(...candidates.map(item => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'lookup-choice';
+    const name = document.createElement('strong');
+    name.textContent = item.name;
+    const meta = document.createElement('span');
+    meta.textContent = [item.brand, item.concentration].filter(Boolean).join(' · ');
+    button.append(name, meta);
+    button.addEventListener('click', () => {
+      $('lookupQuery').value = [item.brand, item.name, item.concentration].filter(Boolean).join(' ');
+      list.hidden = true;
+      $('bottleLookup').requestSubmit();
+    });
+    return button;
+  }));
+  list.hidden = false;
+  list.querySelector('button')?.focus();
 }
 
 function offlineScentAnswer(question) {

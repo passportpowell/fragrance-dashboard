@@ -159,12 +159,29 @@ function occasionLabel(value) {
   return OCCASIONS.find(label => label.toLowerCase() === text) || OCCASION_HINTS.find(([pattern]) => pattern.test(text))?.[1] || '';
 }
 
-function profileFrom(answer, sources) {
+function jsonFrom(answer) {
   const start = answer.indexOf('{');
   const end = answer.lastIndexOf('}');
   if (start < 0 || end < start) return null;
-  let raw;
-  try { raw = JSON.parse(answer.slice(start, end + 1)); } catch { return null; }
+  try { return JSON.parse(answer.slice(start, end + 1)); } catch { return null; }
+}
+
+// A brand-only or ambiguous query returns real fragrances to choose from instead of a profile.
+function candidatesFrom(raw) {
+  if (!Array.isArray(raw?.candidates)) return [];
+  const seen = new Set();
+  return raw.candidates.slice(0, 12).map(item => ({
+    name: clean(item?.name), brand: clean(item?.brand), concentration: clean(item?.concentration)
+  })).filter(item => {
+    const key = `${item.brand}|${item.name}|${item.concentration}`.toLowerCase();
+    if (!item.name || !item.brand || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function profileFrom(answer, sources) {
+  const raw = jsonFrom(answer);
   if (!raw || raw.match !== true || !sources.length) return null;
   const profile = Object.fromEntries(
     ['name', 'brand', 'concentration', 'originalName', 'originalHouse', 'longevity', 'sillage'].map(field => [field, clean(raw[field])])
@@ -224,12 +241,22 @@ module.exports = async function handler(req, res) {
 
   try {
     if (lookup) {
-      const result = await generate(provider, {
+      const started = Date.now();
+      const request = {
         lookup, input: query,
-        instructions: 'Find the exact commercial fragrance and concentration using official brand or reputable fragrance sources. Cite the pages using web search citation annotations. Return only one JSON object with keys match (boolean), name, brand, concentration, description, originalName, originalHouse, longevity, sillage, image (strings), and top, heart, base, mainAccords, occasions (arrays of strings). image is a direct https URL of a JPEG, PNG or WebP product photo of this exact bottle from the official brand or a retailer page you cited, or empty if you did not see one. Set match false if the fragrance or variant is ambiguous or unverified. Use only supported notes, with empty fields for missing facts. Fill originalName and originalHouse only when sources describe this fragrance as a clone, dupe or inspired-by version of a fragrance from another house; otherwise leave both empty. Describe reported performance as such. Occasions may be suggestions and use these exact labels where appropriate: Gym, Running, Walking, Office / Work, Dates, Wedding, Parks, City Centre, Malls, Clubbing / Evening, Casual. Do not guess ratings, scores, or inventory. Keep citation markers outside the JSON object.'
-      });
+        instructions: 'Find the exact commercial fragrance and concentration using official brand or reputable fragrance sources. Cite the pages using web search citation annotations. Return only one JSON object with keys match (boolean), name, brand, concentration, description, originalName, originalHouse, longevity, sillage, image (strings), and top, heart, base, mainAccords, occasions (arrays of strings). image is a direct https URL of a JPEG, PNG or WebP product photo of this exact bottle from the official brand or a retailer page you cited, or empty if you did not see one. If the request names only a brand or house, or could mean several fragrances or concentrations, set match false and add candidates: an array of up to 12 objects with name, brand and concentration for fragrances that fit the request, best-known first. Only list fragrances that appear in the pages you cite and that the named brand really makes; never list a fragrance from another house under it. Otherwise set match false if the fragrance or variant is unverified. Use only supported notes, with empty fields for missing facts. Fill originalName and originalHouse only when sources describe this fragrance as a clone, dupe or inspired-by version of a fragrance from another house; otherwise leave both empty. Describe reported performance as such. Occasions may be suggestions and use these exact labels where appropriate: Gym, Running, Walking, Office / Work, Dates, Wedding, Parks, City Centre, Malls, Clubbing / Evening, Casual. Do not guess ratings, scores, or inventory. Keep citation markers outside the JSON object.'
+      };
+      let result = await generate(provider, request);
+      // Web-search answers vary; retry once when neither a profile nor a list came back and time allows.
+      if (!profileFrom(result.answer, result.sources) && !candidatesFrom(jsonFrom(result.answer)).length && Date.now() - started < 15000) {
+        result = await generate(provider, request).catch(() => result);
+      }
       const found = profileFrom(result.answer, result.sources);
-      if (!found) return send(404, { error: 'No verified match. Try adding the brand and concentration, or enter the details by hand.' });
+      if (!found) {
+        const candidates = candidatesFrom(jsonFrom(result.answer));
+        if (candidates.length) return send(200, { candidates, sources: result.sources.slice(0, 3) });
+        return send(404, { error: 'No verified match. Try adding the brand and concentration, or enter the details by hand.' });
+      }
       const { profile } = found;
       // Bound photo search so the whole lookup stays inside the function's time limit.
       const timeout = new Promise(resolve => setTimeout(resolve, 12000, null));
