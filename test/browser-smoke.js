@@ -53,6 +53,7 @@ const server=http.createServer((req,res)=>{
     await page.locator('#edit-brand').fill('QA maker');
     await page.locator('#edit-bottleSize').fill('50');
     await page.locator('#edit-remainingMl').fill('40');
+    await page.locator('#editorExtra summary').click();
     await page.locator('#edit-occasions').fill('gym');
     await page.locator('#edit-autumn').fill('80');
     await page.locator('#edit-photo').setInputFiles({name:'owner.jpg',mimeType:'image/jpeg',buffer:fs.readFileSync(path.join(root,'assets/bottles/cropped/after_effect_fa_paris.jpg'))});
@@ -212,6 +213,39 @@ const server=http.createServer((req,res)=>{
     }
     await page.goto(url+'/collection.html',{waitUntil:'domcontentloaded'});await page.locator('#mobileMenuBtn').click();await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'mobileMenuBtn');
     checks.push('mobile drawer Escape/focus return');
+
+    await page.route('**/api/fragrance', async route => {
+      const request = route.request().postDataJSON();
+      assert.equal(request.query, request.action === 'lookup' ? 'Test perfume' : 'What should I wear to work?');
+      await route.fulfill({ json: request.action === 'chat' ? { answer: 'Try a light citrus scent.' } : {
+        profile: { name: 'Test perfume', brand: 'Test house', concentration: 'Eau de Parfum', top: ['Bergamot'] },
+        photo: { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Test.jpg/480px-Test.jpg', source: 'https://commons.wikimedia.org/wiki/File:Test.jpg', credit: 'CC BY 4.0' },
+        sources: ['https://example.com/test-perfume']
+      } });
+    });
+    await page.route('https://upload.wikimedia.org/**', route => route.fulfill({
+      path: path.join(root, 'assets/bottles/cropped/after_effect_fa_paris.jpg'), contentType: 'image/jpeg'
+    }));
+    await page.locator('#addFragranceBtn').click();
+    await page.locator('#lookupQuery').fill('Test perfume');
+    await page.getByRole('button', { name: 'Find profile' }).click();
+    await page.getByText('Profile and photo found.', { exact: false }).waitFor();
+    assert.equal(await page.locator('#edit-top').inputValue(), 'Bergamot');
+    assert.match(await page.locator('#editPhotoPreview').getAttribute('src'), /^https:\/\/upload\.wikimedia\.org/);
+    await page.getByRole('button', { name: 'Save bottle' }).click();
+    await page.locator('#addBottleModal').waitFor({ state: 'hidden' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Test perfume, Test house' }).click();
+    assert.equal(await page.locator('#modalTopNotes').textContent(), 'Bergamot');
+    await page.locator('#modalPhotoCredit').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Ask about scents' }).click();
+    await page.locator('#chatQuestion').fill('What should I wear to work?');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByText('Try a light citrus scent.').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'chatOpen');
+    checks.push('phone lookup saves a sourced photo and notes across reload; chat answers and returns focus');
     const response=await page.request.get(url+'/assets/bottles/user_photos/shelf_1_pp_row.jpg');assert.equal(response.status(),404);
     checks.push('source originals absent from output');
     assert.deepEqual(errors,[]);

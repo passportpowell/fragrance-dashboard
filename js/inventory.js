@@ -24,12 +24,13 @@
     if (typeof value !== 'string' || value.length > MAX_PHOTO) fail('Photo is too large. Upload a smaller image.');
     if (/^assets\/bottles\/(?:(?:cropped|packshots)\/[a-z0-9_-]+\.(?:jpg|jpeg|png|webp)|[a-z0-9_-]+\.svg)$/i.test(value)) return value;
     if (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)) return value;
+    if (/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[a-z0-9%_./()+~-]+\.(?:jpeg|jpg|png|webp)$/i.test(value) && value.length <= 1200) return value;
     fail('Photos must be local bottle assets or JPEG, PNG or WebP data.');
   }
-  function strings(value, label) {
+  function strings(value, label, limit = 120) {
     if (value == null) return [];
     if (!Array.isArray(value) || value.length > 50) fail(`${label} must be a list of at most 50 entries.`);
-    return [...new Set(value.map(v => text(v, label, 120)).filter(Boolean))];
+    return [...new Set(value.map(v => text(v, label, limit)).filter(Boolean))];
   }
   function distribution(value, keys, label) {
     if (value == null) return Object.fromEntries(keys.map(k => [k, 0]));
@@ -43,6 +44,14 @@
     const item = { id };
     for (const field of TEXT_FIELDS) item[field] = text(input[field], field, field === 'name' || field === 'brand' ? 120 : 3000);
     if (!item.name || !item.brand) fail('Every bottle needs a name and brand.');
+    const photoSource = text(input.photoSource, 'Photo source', 1200);
+    const photoCredit = text(input.photoCredit, 'Photo credit', 300);
+    if (/^https:\/\/commons\.wikimedia\.org\/wiki\/File:[^\s]+$/.test(photoSource)) item.photoSource = photoSource;
+    if (photoCredit) item.photoCredit = photoCredit;
+    const profileSources = strings(input.profileSources, 'Profile sources', 1200).filter(url => {
+      try { return new URL(url).protocol === 'https:'; } catch { return false; }
+    });
+    if (profileSources.length) item.profileSources = profileSources;
     for (const [field, [min, max]] of Object.entries(NUMBERS)) item[field] = number(input[field], field, min, max);
     if (item.remainingMl != null && (item.bottleSize == null || item.remainingMl > item.bottleSize)) fail('Remaining volume cannot exceed bottle size.');
     item.isClone = input.isClone === true;

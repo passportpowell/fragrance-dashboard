@@ -10,6 +10,7 @@ let collection = [], vaultFilters = {...DEFAULT_FILTERS}, currentSotdFragranceId
 let editedId = null, activeDialog = null, returnFocus = null, recoveryData = null, pendingImport = null, pendingPhoto = null, photoRemoved = false, photoToken = 0, editorInitial = "", loadedRaw = null, recoveryRequired = false, recoveryExported = false, detailRevision = null;
 const DEFAULT_WEAR_ML = 0.3, PAIRING_NOTES_KEY = 'atelier_pairing_notes_v1';
 const inertBefore = new Map();
+let lookupController, lookedUpProfile;
 const OCCASIONS = [['gym','Gym','Gym & Workouts'],['running','Running','Running'],['walking','Walking','Walking'],['work','Office / Work','Work / Office'],['dates','Dates','Dates & Evenings'],['wedding','Wedding','Weddings & Formal'],['parks','Parks','Parks'],['city','City Centre','City Centre'],['malls','Malls','Malls'],['evening','Clubbing / Evening','Evening outings'],['casual','Casual','Casual / Everyday']];
 const MIN_LAYERING_SCORE = 90;
 const isParticleOrMolecular = item => {
@@ -660,7 +661,10 @@ function closeDialog(force = false) {
   document.body.classList.remove('dialog-open');
   $('mobileMenuBtn')?.setAttribute('aria-expanded', 'false');
   activeDialog = null;
-  if (old.id === 'addBottleModal') photoToken++;
+  if (old.id === 'addBottleModal') {
+    photoToken++;
+    lookupController?.abort();
+  }
   const replacement = returnFocus?.dataset?.detail ? document.querySelector('[data-detail="' + returnFocus.dataset.detail + '"]') : null;
   (returnFocus?.isConnected && returnFocus.getClientRects().length ? returnFocus : replacement || $('addFragranceBtn') || $('main-content'))?.focus();
   return true;
@@ -705,7 +709,7 @@ function initDialogs() {
       if (e.target === dialog && dialog.id !== 'addBottleModal') closeDialog();
     });
   });
-  for (const id of ['modalCloseBtn', 'addModalCloseBtn', 'cancelAddBtn', 'mobileDrawerClose']) {
+  for (const id of ['modalCloseBtn', 'addModalCloseBtn', 'cancelAddBtn', 'mobileDrawerClose', 'chatClose']) {
     $(id)?.addEventListener('click', closeDialog);
   }
   $('mobileMenuBtn')?.addEventListener('click', () => openDialog($('mobileDrawer')));
@@ -1405,6 +1409,10 @@ function openDetailModal(id) {
   if ($('modalBottleImg')) {
     $('modalBottleImg').src = imageSource(item);
     $('modalBottleImg').alt = item.name;
+    const credit = $('modalPhotoCredit');
+    credit.hidden = !item.photoSource || item.userUploadedCustomPhoto;
+    credit.href = item.photoSource || '#';
+    credit.textContent = item.photoCredit || 'View photo source';
     if ($('modalPhotoCaption')) $('modalPhotoCaption').hidden = !imageSource(item).startsWith('assets/bottles/packshots/');
   }
   set('modalTitle', item.name);
@@ -1469,6 +1477,7 @@ function openDetailModal(id) {
           <dt>Resting observation</dt><dd>${h(item.macerationStatus || 'Not recorded')}</dd>
         </dl>
         <p class="profile-provenance">${h(item.provenance || 'Owner-entered profile.')}</p>
+        <div class="lookup-links">${(item.profileSources || []).map((url, index) => `<a href="${h(url)}" target="_blank" rel="noopener noreferrer">Profile source ${index + 1}</a>`).join('')}</div>
       </details>
       <div class="inventory-actions">
         <button type="button" class="btn btn-quiet" data-edit="${h(id)}">Edit bottle or photo</button>
@@ -1481,10 +1490,17 @@ function openDetailModal(id) {
 function editorMarkup() {
   const input = (name, label, type = 'text', extra = '') => `<label for="edit-${name}">${label}<input id="edit-${name}" name="${name}" type="${type}" ${extra}></label>`;
   const area = (name, label) => `<label for="edit-${name}">${label}<textarea id="edit-${name}" name="${name}" rows="2" maxlength="3000"></textarea></label>`;
-  return `<p>Changes stay in this browser. Export JSON to back up or move your collection. Leave unknown fields blank.</p><div class="editor-grid">${input('name', 'Fragrance name', 'text', 'required maxlength="120"')}${input('brand', 'Brand / maker', 'text', 'required maxlength="120"')}${input('bottleType', 'Bottle type (spray, oil, roll-on)')}${input('flaconFormat', 'Bottle format / label')}${input('batchYear', 'Recorded year', 'number', 'min="1900" max="2100"')}${input('concentration', 'Concentration', 'text', 'list="concentration-options" maxlength="120"')}${input('bottleSize', 'Bottle size (ml)', 'number', 'min="1" max="5000" step="0.1"')}${input('remainingMl', 'Remaining volume (ml)', 'number', 'min="0" max="5000" step="0.1"')}${input('rating', 'Your rating (0–5)', 'number', 'min="0" max="5" step="0.1"')}${input('originalName', 'Inspired by (optional)', 'text', 'maxlength="120"')}${input('originalHouse', 'Inspiration house', 'text', 'maxlength="120"')}${input('purchaseSource', 'Purchase source')}${input('wardrobeArchetype', 'Wardrobe role')}${input('longevity', 'Your longevity observation')}${input('sillage', 'Your projection observation')}</div><datalist id="concentration-options">${['Extrait de Parfum', 'Eau de Parfum', 'Eau de Toilette', 'Perfume Oil', 'Body Spray', 'Daily Fragrance'].map(v => `<option value="${v}">`).join('')}</datalist>${area('description', 'Description')}${area('occasions', 'Occasions (comma separated)')}${area('top', 'Top notes (comma separated)')}${area('heart', 'Heart notes (comma separated)')}${area('base', 'Base notes (comma separated)')}${area('mainAccords', 'Accords, one per line: name | strength 0–100')}${area('sprayBlueprint', 'Your spray routine (comma separated)')}${input('recommendedSprays', 'Personal spray amount')}${area('macerationStatus', 'Resting / maturation observation')}<fieldset><legend>Personal season and time scores (0–100; blank means unrated)</legend><div class="editor-grid">${['spring', 'summer', 'autumn', 'winter', 'day', 'night'].map(k => input(k, k[0].toUpperCase() + k.slice(1), 'number', 'min="0" max="100"')).join('')}</div></fieldset><label for="edit-photo">Bottle photograph (JPEG, PNG, WebP; maximum 8 MB)<input id="edit-photo" type="file" accept="image/jpeg,image/png,image/webp"></label><img id="editPhotoPreview" class="editor-photo" src="${Inventory.FALLBACK}" alt="Bottle photo preview" width="150" height="200"><button type="button" id="removePhotoBtn">Use original photo / placeholder</button><p id="editorError" role="alert"></p><div class="inventory-actions"><button type="button" id="editorCancel" class="btn btn-quiet">Cancel</button><button type="submit" class="btn btn-solid">Save bottle</button></div>`;
+  return `<p>Changes stay in this browser. Export JSON to back up or move your collection. Leave unknown fields blank.</p><div class="editor-grid">${input('name', 'Fragrance name', 'text', 'required maxlength="120"')}${input('brand', 'Brand / maker', 'text', 'required maxlength="120"')}${input('concentration', 'Concentration', 'text', 'list="concentration-options" maxlength="120"')}${input('bottleSize', 'Bottle size (ml)', 'number', 'min="1" max="5000" step="0.1"')}${input('remainingMl', 'Remaining volume (ml)', 'number', 'min="0" max="5000" step="0.1"')}</div><details class="editor-extra" id="editorExtra"><summary>Notes, accords and bottle details</summary><div><div class="editor-grid">${input('bottleType', 'Bottle type (spray, oil, roll-on)')}${input('flaconFormat', 'Bottle format / label')}${input('batchYear', 'Recorded year', 'number', 'min="1900" max="2100"')}${input('rating', 'Your rating (0–5)', 'number', 'min="0" max="5" step="0.1"')}${input('originalName', 'Inspired by (optional)', 'text', 'maxlength="120"')}${input('originalHouse', 'Inspiration house', 'text', 'maxlength="120"')}${input('purchaseSource', 'Purchase source')}${input('wardrobeArchetype', 'Wardrobe role')}${input('longevity', 'Longevity')}${input('sillage', 'Projection')}</div><datalist id="concentration-options">${['Extrait de Parfum', 'Eau de Parfum', 'Eau de Toilette', 'Perfume Oil', 'Body Spray', 'Daily Fragrance'].map(v => `<option value="${v}">`).join('')}</datalist>${area('description', 'Description')}${area('occasions', 'Occasions (comma separated)')}${area('top', 'Top notes (comma separated)')}${area('heart', 'Heart notes (comma separated)')}${area('base', 'Base notes (comma separated)')}${area('mainAccords', 'Accords, one per line: name | strength 0–100')}${area('sprayBlueprint', 'Your spray routine (comma separated)')}${input('recommendedSprays', 'Personal spray amount')}${area('macerationStatus', 'Resting / maturation observation')}<fieldset><legend>Personal season and time scores (0–100; blank means unrated)</legend><div class="editor-grid">${['spring', 'summer', 'autumn', 'winter', 'day', 'night'].map(k => input(k, k[0].toUpperCase() + k.slice(1), 'number', 'min="0" max="100"')).join('')}</div></fieldset></div></details><label for="edit-photo">Bottle photograph (JPEG, PNG, WebP; maximum 8 MB)<input id="edit-photo" type="file" accept="image/jpeg,image/png,image/webp"></label><img id="editPhotoPreview" class="editor-photo" src="${Inventory.FALLBACK}" alt="Bottle photo preview" width="150" height="200"><button type="button" id="removePhotoBtn">Use original photo / placeholder</button><p id="editorError" role="alert"></p><div class="inventory-actions"><button type="button" id="editorCancel" class="btn btn-quiet">Cancel</button><button type="submit" class="btn btn-solid">Save bottle</button></div>`;
 }
 
 function openBottleEditor(id = null) {
+  lookedUpProfile = null;
+  $('bottleLookup').hidden = id !== null;
+  $('bottleLookup').reset();
+  $('bottleLookup').querySelector('button').disabled = false;
+  $('lookupStatus').textContent = 'Search online or enter the bottle details below.';
+  $('lookupLinks').replaceChildren();
+  $('editorExtra').open = id !== null;
   editedId = id;
   pendingPhoto = null;
   photoRemoved = false;
@@ -1583,6 +1599,126 @@ function download(name, content) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function fragranceRequest(body, signal) {
+  const response = await fetch('/api/fragrance', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(result.error || 'Online fragrance assistance is temporarily unavailable.');
+  return result;
+}
+
+function appendSource(container, url, label) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = label;
+  container.append(link);
+}
+
+async function lookupBottle(event) {
+  event.preventDefault();
+  const query = $('lookupQuery').value.trim();
+  if (!query) return;
+  const form = $('addFragranceForm');
+  const status = $('lookupStatus');
+  const button = $('bottleLookup').querySelector('button');
+  const links = $('lookupLinks');
+  const snapshot = JSON.stringify(editorSnapshot());
+  const startingPhoto = photoToken;
+  const controller = new AbortController();
+  lookupController = controller;
+  button.disabled = true;
+  status.textContent = 'Searching fragrance sources and checking for a bottle photo…';
+  try {
+    const result = await fragranceRequest({ action: 'lookup', query }, controller.signal);
+    if (controller.signal.aborted) return;
+    if (snapshot !== JSON.stringify(editorSnapshot()) || startingPhoto !== photoToken || query !== $('lookupQuery').value.trim()) {
+      status.textContent = 'Your draft changed during the search. Search again when you’re ready.';
+      return;
+    }
+    lookedUpProfile = result;
+    for (const [field, value] of Object.entries(result.profile)) {
+      form.elements[field].value = Array.isArray(value) ? value.join(field === 'mainAccords' ? '\n' : ', ') : value;
+    }
+    links.replaceChildren();
+    result.sources.forEach((url, index) => appendSource(links, url, `Profile source ${index + 1}`));
+    if (result.photo) appendSource(links, result.photo.source, result.photo.credit || 'Bottle photo source');
+    if (!pendingPhoto) $('editPhotoPreview').src = result.photo?.url || Inventory.FALLBACK;
+    status.textContent = result.photo
+      ? 'Profile and photo found. Check the match, then save your bottle.'
+      : 'Profile found. You can upload a photo or save with the placeholder.';
+    $('editorExtra').open = true;
+  } catch (error) {
+    if (!controller.signal.aborted) status.textContent = error.message;
+  } finally {
+    if (!controller.signal.aborted) button.disabled = false;
+  }
+}
+
+function offlineScentAnswer(question) {
+  const query = question.toLowerCase();
+  const matches = collection.filter(item => query.includes(item.name.toLowerCase()));
+  if (matches.length) return matches.slice(0, 2).map(item => {
+    const notes = Object.entries(item.notes).map(([tier, entries]) => entries.length
+      ? `${tier[0].toUpperCase() + tier.slice(1)} notes: ${entries.map(note => note.name).join(', ')}` : '').filter(Boolean);
+    return [`${item.name} by ${item.brand}.`, ...notes, item.description].filter(Boolean).join('\n');
+  }).join('\n\n');
+  const occasion = OCCASIONS.find(([key, label]) => new RegExp('\\b' + key + '\\b').test(query) || query.includes(label.toLowerCase()));
+  const options = occasion && collection.filter(item => item.occasions.includes(occasion[1])).slice(0, 3);
+  return options?.length ? `For ${occasion[1].toLowerCase()}, try ${options.map(item => item.name).join(', ')}.` : '';
+}
+
+function initAssistant() {
+  $('bottleLookup').addEventListener('submit', lookupBottle);
+  document.addEventListener('error', event => {
+    const image = event.target;
+    if (image instanceof HTMLImageElement && image.src.startsWith('https://upload.wikimedia.org/')) image.src = Inventory.FALLBACK;
+  }, true);
+  const form = $('chatForm');
+  const input = $('chatQuestion');
+  const log = $('chatLog');
+  const status = $('chatStatus');
+  const send = form.querySelector('button');
+  const history = [];
+  function addTurn(role, content) {
+    history.push({ role, content });
+    const paragraph = document.createElement('p');
+    const speaker = document.createElement('strong');
+    speaker.textContent = role === 'user' ? 'You' : 'Scent assistant';
+    paragraph.append(speaker, content);
+    log.append(paragraph);
+    log.scrollTop = log.scrollHeight;
+  }
+  $('chatOpen').addEventListener('click', () => openDialog($('chatDialog')));
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const query = input.value.trim();
+    if (!query || send.disabled) return;
+    const previous = history.slice(-6);
+    addTurn('user', query);
+    input.value = '';
+    send.disabled = true;
+    status.textContent = 'Looking up an answer…';
+    try {
+      const { answer } = await fragranceRequest({ action: 'chat', query, history: previous });
+      addTurn('assistant', answer);
+      status.textContent = '';
+    } catch {
+      const answer = offlineScentAnswer(query);
+      if (answer) addTurn('assistant', 'From your collection\n' + answer);
+      else input.value ||= query;
+      status.textContent = answer ? 'Online assistant unavailable.' : 'Online assistant unavailable. Try asking about a bottle in your collection or an occasion.';
+    } finally {
+      send.disabled = false;
+    }
+  });
+}
+
 function initInventoryManager() {
   const form = $('addFragranceForm');
   form.innerHTML = editorMarkup();
@@ -1593,7 +1729,7 @@ function initInventoryManager() {
     pendingPhoto = null;
     photoRemoved = true;
     $('edit-photo').value = '';
-    $('editPhotoPreview').src = collection.find(i => i.id === editedId)?.image || Inventory.FALLBACK;
+    $('editPhotoPreview').src = collection.find(i => i.id === editedId)?.image || lookedUpProfile?.photo?.url || Inventory.FALLBACK;
   });
   $('edit-photo').addEventListener('change', async e => {
     const token = ++photoToken, submit = form.querySelector('[type="submit"]');
@@ -1660,8 +1796,11 @@ function initInventoryManager() {
         sprayBlueprint: list('sprayBlueprint'),
         recommendedSprays: value('recommendedSprays'),
         macerationStatus: value('macerationStatus'),
-        provenance: old?.provenance || 'Owner-entered profile and observations; not independently verified.',
-        image: old?.image || Inventory.FALLBACK
+        profileSources: old?.profileSources || lookedUpProfile?.sources,
+        photoSource: old?.photoSource || lookedUpProfile?.photo?.source,
+        photoCredit: old?.photoCredit || lookedUpProfile?.photo?.credit,
+        provenance: old?.provenance || (lookedUpProfile ? 'Looked up online. Notes and reported performance are based on the linked sources. Wear suggestions are editorial.' : '') || 'Owner-entered profile and observations; not independently verified.',
+        image: old?.image || lookedUpProfile?.photo?.url || Inventory.FALLBACK
       };
       for (const k of ['purchaseSource', 'wardrobeArchetype', 'longevity', 'sillage', 'bottleType', 'flaconFormat']) {
         item[k] = value(k);
@@ -1746,6 +1885,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadCollection();
   initDialogs();
   initInventoryManager();
+  initAssistant();
   document.addEventListener('click', async e => {
     const detail = e.target.closest('[data-detail]');
     if (detail) openDetailModal(detail.dataset.detail);

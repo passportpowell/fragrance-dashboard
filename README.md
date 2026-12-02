@@ -50,6 +50,9 @@ Open `http://127.0.0.1:62872` in your browser.
 - Private tailnet preview (verified 2026-11-30 on node `passportpowell`): `tailscale serve --bg --https=62872 http://127.0.0.1:62872` → `https://passportpowell.tail0be63c.ts.net:62872/`. Remove with `tailscale serve --https=62872 off`. Never use public Funnel without explicit authorization.
 - The private preview reads product photos from `assets/bottles/packshots/` and writes to `public-preview/`. Both folders are ignored by Git. The production build serves the original allowlisted crops. The [photo credits](assets/README.md#private-preview-packshots) record the sources and packaging caveats.
 - Inventory, photos and pairing experiments are stored per browser origin. Vercel, localhost and the tailnet address keep separate collections. JSON backups transfer inventory and photos. Pairing experiments stay on their original browser and origin.
+- **Add bottle** looks up a fragrance by name, brand and concentration. Review the sourced draft before saving. A matching Wikimedia Commons photo is used when available, with its credit and file link. You can also upload your own photo or keep the placeholder.
+- **Ask about scents** uses the Vercel AI Gateway with the published catalog. Messages are sent to the assistant. Personal inventory and uploaded photos stay in the browser. If the gateway is unavailable, the chat can still answer basic questions about a bottle or occasion from your local collection.
+- The Vercel function uses the project's OIDC token by default. For local online testing, set `AI_GATEWAY_API_KEY` in the process environment and use `node scripts/serve.js`. The function caps request sizes and output, and applies a per-instance request limit. Gateway usage is metered by Vercel.
 
 ## Sources and Licensing
 

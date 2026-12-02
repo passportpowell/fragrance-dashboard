@@ -22,6 +22,7 @@ if (!fs.existsSync(path.join(output, 'index.html'))) {
 const server = http.createServer((req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/fragrance') return void require('../api/fragrance.js')(req, res);
     let name = decodeURIComponent(url.pathname);
     const redirect = redirects.get(name);
     if (redirect) { res.writeHead(redirect.permanent ? 308 : 307, { ...headers, Location: redirect.destination }); res.end(); return; }
