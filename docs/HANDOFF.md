@@ -6,7 +6,8 @@
 - Scope: phone layout and typography, sourced fragrance lookup and review, and fragrance chat.
 - Fonts: Newsreader for headings and Public Sans for controls and body.
 - Inventory: per-browser, with explicit review and save. Backups include photo credits and profile links.
-- API: `/api/fragrance` uses Vercel AI Gateway OIDC or `AI_GATEWAY_API_KEY`. Photo search uses Wikimedia Commons, with a placeholder or user upload when there is no verified photo match.
+- API: `/api/fragrance` uses OpenRouter (`OPENROUTER_API_KEY`, set in Vercel production and preview on 2026-12-02) with web search. Vercel AI Gateway is a fallback only: it returned 403 customer_verification_required (needs a card on the Vercel account), which is why lookup and chat failed after 1ed344f. Lookup photos come from the cited product page or its og:image, then Wikimedia Commons, else placeholder or upload.
+- Mobile: Occasions and curated Layering pairs are swipeable rows below 34rem (heights 21,947 to 4,932 px and 17,419 to 1,472 px at 390 px).
 - Local preview: `node scripts/build.js --preview` then `node scripts/serve.js --preview 62872`.
 - Tailnet: `tailscale serve --bg --https=62872 http://127.0.0.1:62872`. Default HTTPS route: `tailscale serve https / http://127.0.0.1:62872`.
 - Verification at implementation: 30 Node tests and source validation passed. Browser coverage includes 320, 375 and 390 px in both themes, lookup/save/reload with a fixture, and chat.

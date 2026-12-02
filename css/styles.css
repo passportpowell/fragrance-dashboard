@@ -604,3 +604,31 @@ html[data-theme="light"] .card-photo img[src*="/packshots/"] { mix-blend-mode: m
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+/* Phones: swipeable rows instead of long stacked grids, so Occasions and Layering stay short. */
+@media (max-width: 34rem) {
+  .occasion-block .bottle-grid,
+  #layeringDuosContainer {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    gap: .75rem;
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 0 var(--gutter) .6rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: thin;
+  }
+  .occasion-block .bottle-grid { grid-auto-columns: 42%; }
+  .occasion-block .bottle-card { scroll-snap-align: start; }
+  .occasion-block .card-line { display: none; }
+  .occasion-block .block-head::after { content: "Swipe for more"; margin-left: auto; color: var(--muted); font-size: .78rem; }
+  .occasion-block .block-head:has(+ .bottle-grid > :only-child)::after { content: none; }
+  #layeringDuosContainer { grid-auto-columns: 86%; align-items: start; }
+  #layeringDuosContainer .pair-card { scroll-snap-align: start; }
+  #layeringDuosContainer > .empty-note { grid-column: 1 / -1; }
+  .pair-photos { grid-template-columns: repeat(2, 5.5rem); max-width: none; }
+  .flacon img { height: 4.75rem; }
+}

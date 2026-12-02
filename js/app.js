@@ -1648,7 +1648,19 @@ async function lookupBottle(event) {
     links.replaceChildren();
     result.sources.forEach((url, index) => appendSource(links, url, `Profile source ${index + 1}`));
     if (result.photo) appendSource(links, result.photo.source, result.photo.credit || 'Bottle photo source');
+    // A product photo arrives inline; compress it like an upload so it fits browser storage.
+    if (result.photo?.data && !pendingPhoto) {
+      try {
+        const [head, base64] = result.photo.data.split(',');
+        const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+        pendingPhoto = await preparePhoto(new Blob([bytes], { type: head.slice(5, head.indexOf(';')) }));
+        photoRemoved = false;
+      } catch {
+        result.photo = null;
+      }
+    }
     if (!pendingPhoto) $('editPhotoPreview').src = result.photo?.url || Inventory.FALLBACK;
+    else if (result.photo?.data) $('editPhotoPreview').src = pendingPhoto;
     status.textContent = result.photo
       ? 'Profile and photo found. Check the match, then save your bottle.'
       : 'Profile found. You can upload a photo or save with the placeholder.';
