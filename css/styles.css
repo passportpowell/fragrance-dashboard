@@ -289,6 +289,10 @@ p { overflow-wrap: anywhere; }
   font-weight: 650;
 }
 .daily-pairs { margin-top: 1.1rem; }
+.pair-method { margin: 0 0 .9rem; padding: .2rem .85rem .6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.pair-method summary { cursor: pointer; min-height: 44px; padding: .65rem 0; font-size: .85rem; font-weight: 650; }
+.pair-method ol { margin: 0; padding-left: 1.2rem; display: grid; gap: .5rem; color: var(--muted); font-size: .85rem; line-height: 1.5; max-width: 68ch; }
+.pair-method strong { color: var(--ink); }
 .occasion-shortcuts { margin-top: var(--section-space); border-top: 1px solid var(--line); padding-top: 1.25rem; }
 .section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem 1rem; margin-bottom: 1rem; }
 .occasion-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1.15rem; }
